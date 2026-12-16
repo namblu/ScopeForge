@@ -1,0 +1,939 @@
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using ScopeForge.Core;
+
+namespace ScopeForge.UI;
+
+public sealed class MainForm : Form
+{
+    readonly AppSettings _settings = AppSettings.Load();
+    readonly ModSpec _spec = new();
+
+    ITemplateSource? _source;
+    CancellationTokenSource? _cts;
+
+    readonly ListBox _scopeList = new();
+    readonly ListView _images = new();
+    readonly ImageList _thumbs = new();
+    readonly PreviewPanel _preview = new();
+    readonly NumericUpDown _intensity = new();
+    readonly NumericUpDown _opacity = new();
+    readonly CheckBox _includeOriginal = new();
+    readonly CheckBox _removeCasing = new();
+    readonly CheckBox _srgbLinear = new();
+    readonly CheckBox _createZip = new();
+    readonly NumericUpDown _size = new();
+    readonly TextBox _nameBox = new();
+    readonly TextBox _authorBox = new();
+    readonly TextBox _outputBox = new();
+    readonly Button _exportButton = new();
+    readonly ToolStripProgressBar _progressBar = new();
+    readonly ToolStripStatusLabel _statusLabel = new();
+    readonly ToolStripStatusLabel _templateLabel = new();
+
+    public MainForm()
+    {
+        Text = "ScopeForge - Helldivers 2 reticle generator";
+        Width = 1180;
+        Height = 800;
+        MinimumSize = new Size(940, 640);
+        StartPosition = FormStartPosition.CenterScreen;
+        Font = new Font("Segoe UI", 9f);
+
+        BuildUi();
+        LoadSettingsIntoUi();
+
+        Shown += (_, _) => TryAutoLoadTemplate();
+    }
+
+    // ------------------------------------------------------------------ UI
+
+    void BuildUi()
+    {
+        var menu = new MenuStrip();
+        var fileMenu = new ToolStripMenuItem("&File");
+        fileMenu.DropDownItems.Add("Choose template (Scopes.zip)...", null, (_, _) => ChooseTemplate());
+        fileMenu.DropDownItems.Add("Export mod...", null, (_, _) => StartExport());
+        fileMenu.DropDownItems.Add(new ToolStripSeparator());
+        fileMenu.DropDownItems.Add("Open output folder", null, (_, _) => OpenOutput());
+        fileMenu.DropDownItems.Add(new ToolStripSeparator());
+        fileMenu.DropDownItems.Add("Exit", null, (_, _) => Close());
+        menu.Items.Add(fileMenu);
+
+        var toolsMenu = new ToolStripMenuItem("&Tools");
+        toolsMenu.DropDownItems.Add("Add probe pattern to selected sight", null, (_, _) => AddProbePattern());
+        toolsMenu.DropDownItems.Add("Add probe pattern to every sight", null, (_, _) => AddProbePatternToAll());
+        toolsMenu.DropDownItems.Add("Regenerate texconv.exe", null, (_, _) => RegenerateTexconv());
+        menu.Items.Add(toolsMenu);
+
+        var helpMenu = new ToolStripMenuItem("&Help");
+        helpMenu.DropDownItems.Add("About", null, (_, _) => ShowAbout());
+        menu.Items.Add(helpMenu);
+        MainMenuStrip = menu;
+
+        // ---- bottom bar -------------------------------------------------
+        // Mod name, Author and Output share one column; the export button
+        // sits under the output row.
+        var bottom = new TableLayoutPanel
+        {
+            Dock = DockStyle.Bottom,
+            ColumnCount = 1,
+            RowCount = 4,
+            Padding = new Padding(8, 4, 8, 4),
+            Height = 116,
+        };
+        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 28));
+        bottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        bottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        bottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        bottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+
+        bottom.Controls.Add(Label("Mod name"), 0, 0);
+        _nameBox.Dock = DockStyle.Fill;
+        _nameBox.TextChanged += (_, _) => _spec.Name = _nameBox.Text;
+        bottom.Controls.Add(_nameBox, 0, 0);
+
+        bottom.Controls.Add(Label("Author"), 0, 1);
+        _authorBox.Dock = DockStyle.Fill;
+        _authorBox.TextChanged += (_, _) => _spec.Author = _authorBox.Text;
+        bottom.Controls.Add(_authorBox, 0, 1);
+
+        bottom.Controls.Add(Label("Output"), 0, 2);
+        var outputRow = new TableLayoutPanel
+        {
+            ColumnCount = 2,
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 2, 0, 2),
+        };
+        outputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        outputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 36));
+        _outputBox.Dock = DockStyle.Fill;
+        _outputBox.Margin = new Padding(0, 0, 4, 0);
+        var browse = new Button { Text = "...", Dock = DockStyle.Fill };
+        browse.Click += (_, _) => BrowseOutput();
+        outputRow.Controls.Add(_outputBox, 0, 0);
+        outputRow.Controls.Add(browse, 1, 0);
+        bottom.Controls.Add(outputRow, 0, 2);
+
+        var exportRow = new TableLayoutPanel
+        {
+            ColumnCount = 1,
+            Dock = DockStyle.Fill,
+            Height = 28,
+        };
+        _exportButton.Text = "Export mod";
+        _exportButton.Dock = DockStyle.Fill;
+        _exportButton.Height = 28;
+        _exportButton.Click += (_, _) => StartExport();
+        exportRow.Controls.Add(_exportButton, 0, 0);
+        bottom.Controls.Add(exportRow, 0, 3);
+
+        // ---- status strip -----------------------------------------------
+        var status = new StatusStrip();
+        _templateLabel.Text = "Template: not loaded";
+        _templateLabel.Spring = false;
+        _statusLabel.Spring = true;
+        _statusLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _progressBar.Size = new Size(180, 16);
+        _progressBar.Visible = false;
+        status.Items.Add(_templateLabel);
+        status.Items.Add(_statusLabel);
+        status.Items.Add(_progressBar);
+
+        // ---- main split --------------------------------------------------
+        var main = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            Padding = new Padding(8),
+        };
+        main.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 268));
+        main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        var leftGroup = new GroupBox { Text = "Sights", Dock = DockStyle.Fill, Padding = new Padding(6) };
+        _scopeList.Dock = DockStyle.Fill;
+        _scopeList.IntegralHeight = false;
+        _scopeList.SelectedIndexChanged += (_, _) => OnScopeChanged();
+        leftGroup.Controls.Add(_scopeList);
+
+        var right = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 2,
+            Padding = new Padding(6, 0, 0, 0),
+        };
+        right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        right.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 330));
+        right.RowStyles.Add(new RowStyle(SizeType.Absolute, 224));
+        right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        // images area
+        var imagesPanel = new GroupBox { Text = "Reticle images for this sight", Dock = DockStyle.Fill, Padding = new Padding(6) };
+        var imagesLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        imagesLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        imagesLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var tools = new FlowLayoutPanel { Dock = DockStyle.Fill, Height = 28, WrapContents = false };
+        var addBtn = new Button { Text = "Add images...", AutoSize = true };
+        addBtn.Click += (_, _) => AddImages();
+        var removeBtn = new Button { Text = "Remove", AutoSize = true };
+        removeBtn.Click += (_, _) => RemoveImages();
+        var clearBtn = new Button { Text = "Clear", AutoSize = true };
+        clearBtn.Click += (_, _) => ClearImages();
+        var applyBtn = new Button { Text = "Apply to all sights", AutoSize = true };
+        applyBtn.Click += (_, _) => ApplyToAll();
+        var editBtn = new Button { Text = "Edit pixels...", AutoSize = true };
+        editBtn.Click += (_, _) => EditPixels();
+        tools.Controls.AddRange(new Control[] { addBtn, removeBtn, clearBtn, editBtn, applyBtn });
+
+        _thumbs.ImageSize = new Size(96, 96);
+        _thumbs.ColorDepth = ColorDepth.Depth32Bit;
+        _images.View = View.LargeIcon;
+        _images.LargeImageList = _thumbs;
+        _images.MultiSelect = true;
+        _images.Dock = DockStyle.Fill;
+        _images.SelectedIndexChanged += (_, _) => UpdatePreview();
+        _images.DoubleClick += (_, _) => AddImages();
+
+        imagesLayout.Controls.Add(tools, 0, 0);
+        imagesLayout.Controls.Add(_images, 0, 1);
+        imagesPanel.Controls.Add(imagesLayout);
+
+        // settings
+        var settingsPanel = new GroupBox { Text = "Options", Dock = DockStyle.Fill, Padding = new Padding(8) };
+        var settingsFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+
+        var intensityLabel = new Label { Text = "Natural brightness (emissive intensity)", AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+        _intensity.DecimalPlaces = 2;
+        _intensity.Increment = 0.05m;
+        _intensity.Minimum = 0.05m;
+        _intensity.Maximum = 100m;
+        _intensity.Width = 90;
+        _intensity.ValueChanged += (_, _) => UpdatePreview();
+
+        var opacityLabel = new Label { Text = "Natural opacity", AutoSize = true, Margin = new Padding(0, 10, 0, 0) };
+        _opacity.DecimalPlaces = 2;
+        _opacity.Increment = 0.05m;
+        _opacity.Minimum = 0m;
+        _opacity.Maximum = 1m;
+        _opacity.Width = 90;
+        _opacity.ValueChanged += (_, _) => UpdatePreview();
+
+        _includeOriginal.Text = "Add an \"Original\" reticle option";
+        _includeOriginal.AutoSize = true;
+        _includeOriginal.Margin = new Padding(0, 12, 0, 0);
+        _removeCasing.Text = "Offer casing removal for this sight";
+        _removeCasing.AutoSize = true;
+        _removeCasing.Margin = new Padding(0, 4, 0, 0);
+
+        var sizeLabel = new Label
+        {
+            Text = "Reticle size (% of the texture canvas)",
+            AutoSize = true,
+            Margin = new Padding(0, 10, 0, 0),
+        };
+        _size.DecimalPlaces = 0;
+        _size.Increment = 5m;
+        _size.Minimum = 5m;
+        _size.Maximum = 100m;
+        _size.Width = 70;
+        _size.Value = 100m;
+        _size.ValueChanged += (_, _) =>
+        {
+            if (Current is { } plan)
+                plan.SizeFraction = (float)_size.Value / 100f;
+            UpdatePreview();
+        };
+
+        var sizeButtons = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            WrapContents = false,
+            Margin = new Padding(0, 2, 0, 0),
+        };
+        var fitButton = new Button { Text = "Fit the sight", AutoSize = true };
+        fitButton.Click += (_, _) => SetSizeForCurrent(Current?.Def.VisibleFraction ?? 1f);
+        var stockButton = new Button { Text = "Like the original", AutoSize = true };
+        stockButton.Click += (_, _) =>
+        {
+            if (Current is { } plan && plan.StockSpan > 0)
+                SetSizeForCurrent(plan.StockSpan);
+        };
+        sizeButtons.Controls.AddRange(new Control[] { fitButton, stockButton });
+
+        _srgbLinear.Text = "Colour-correct images (convert sRGB to linear)";
+        _srgbLinear.AutoSize = true;
+        _srgbLinear.Margin = new Padding(0, 4, 0, 0);
+        _srgbLinear.CheckedChanged += (_, _) => UpdatePreview();
+
+        _createZip.Text = "Also write a .zip I can drop into Arsenal";
+        _createZip.AutoSize = true;
+        _createZip.Margin = new Padding(0, 4, 0, 0);
+
+        var hint = new Label
+        {
+            Text = "Colour presets (Original / Natural / Cyan / Green / Yellow / Red)\nare always exported; pick one per scope inside Arsenal.",
+            AutoSize = true,
+            ForeColor = Color.DimGray,
+            Margin = new Padding(0, 12, 0, 0),
+        };
+
+        settingsFlow.Controls.AddRange(new Control[]
+        {
+            intensityLabel, _intensity, opacityLabel, _opacity,
+            sizeLabel, _size, sizeButtons,
+            _includeOriginal, _removeCasing, _srgbLinear, _createZip, hint,
+        });
+        settingsPanel.Controls.Add(settingsFlow);
+
+        // preview
+        var previewGroup = new GroupBox { Text = "Preview", Dock = DockStyle.Fill, Padding = new Padding(6) };
+        _preview.Dock = DockStyle.Fill;
+        previewGroup.Controls.Add(_preview);
+
+        right.Controls.Add(imagesPanel, 0, 0);
+        right.SetColumnSpan(imagesPanel, 2);
+        right.Controls.Add(settingsPanel, 0, 1);
+        right.Controls.Add(previewGroup, 1, 1);
+
+        main.Controls.Add(leftGroup, 0, 0);
+        main.Controls.Add(right, 1, 0);
+
+        Controls.Add(main);
+        Controls.Add(bottom);
+        Controls.Add(status);
+        Controls.Add(menu);
+
+        RefreshScopeList();
+    }
+
+    static Label Label(string text) => new()
+    {
+        Text = text,
+        AutoSize = true,
+        Anchor = AnchorStyles.Left,
+        Margin = new Padding(0, 8, 6, 0),
+    };
+
+    // -------------------------------------------------------------- state
+
+    ScopePlan? Current => _scopeList.SelectedIndex >= 0 && _scopeList.SelectedIndex < _spec.Scopes.Count
+        ? _spec.Scopes[_scopeList.SelectedIndex]
+        : null;
+
+    void RefreshScopeList()
+    {
+        int keep = _scopeList.SelectedIndex;
+        _scopeList.BeginUpdate();
+        _scopeList.Items.Clear();
+        int shown = 0;
+        foreach (var plan in _spec.Scopes)
+        {
+            // only list sights the template can actually patch
+            if (_source is not null && !_source.FolderExists(plan.Def.ReticleFolder) &&
+                !_source.FolderExists(plan.Def.MatFolder ?? plan.Def.ReticleFolder))
+                continue;
+
+            string count = plan.Images.Count > 0 ? $"  ({plan.Images.Count})" : "";
+            _scopeList.Items.Add(plan.Def.Title + count);
+            shown++;
+        }
+        _scopeList.EndUpdate();
+        if (keep >= 0 && keep < shown)
+            _scopeList.SelectedIndex = keep;
+        else if (_scopeList.Items.Count > 0)
+            _scopeList.SelectedIndex = 0;
+    }
+
+    void OnScopeChanged()
+    {
+        var plan = Current;
+        if (plan is null)
+            return;
+        _removeCasing.Checked = plan.RemoveCasing;
+        _size.Value = Math.Clamp((decimal)Math.Round(plan.EffectiveSize * 100f),
+            _size.Minimum, _size.Maximum);
+        RebuildImageList(plan);
+    }
+
+    void RebuildImageList(ScopePlan plan)
+    {
+        _images.BeginUpdate();
+        _images.Items.Clear();
+        _thumbs.Images.Clear();
+        foreach (var img in plan.Images)
+        {
+            int index = -1;
+            if (img.Thumbnail is not null)
+            {
+                _thumbs.Images.Add(img.Thumbnail);
+                index = _thumbs.Images.Count - 1;
+            }
+            var item = new ListViewItem(img.Error is null ? img.DisplayName : img.DisplayName + "  (!)")
+            {
+                Tag = img,
+                ImageIndex = index,
+            };
+            if (img.Error is not null)
+                item.ToolTipText = img.Error;
+            _images.Items.Add(item);
+        }
+        _images.EndUpdate();
+        if (_images.Items.Count > 0)
+            _images.Items[0].Selected = true;
+        else
+            _preview.Image = null;
+    }
+
+    void UpdatePreview()
+    {
+        var plan = Current;
+        if (plan is null)
+            return;
+        var selected = _images.SelectedItems.Count > 0
+            ? (ReticleImage)_images.SelectedItems[0].Tag!
+            : plan.Images.FirstOrDefault();
+
+        _preview.Image = selected?.Thumbnail;
+        _preview.Intensity = (float)_intensity.Value;
+        _preview.Opacity = (float)_opacity.Value;
+        _preview.Tint = Color.White;
+        _preview.ImageScale = plan.EffectiveSize / Math.Max(0.05f, plan.Def.VisibleFraction);
+    }
+
+    // ------------------------------------------------------- images
+
+    void AddImages()
+    {
+        var plan = Current;
+        if (plan is null)
+            return;
+
+        using var dlg = new OpenFileDialog
+        {
+            Title = $"Add reticle images for {plan.Def.Title}",
+            Multiselect = true,
+            Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp|All files|*.*",
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        AddImageFiles(plan, dlg.FileNames);
+        RefreshScopeList();
+        RebuildImageList(plan);
+        UpdatePreview();
+    }
+
+    void AddImageFiles(ScopePlan plan, IEnumerable<string> paths)
+    {
+        foreach (var path in paths)
+        {
+            var img = new ReticleImage
+            {
+                SourcePath = path,
+                DisplayName = Path.GetFileNameWithoutExtension(path),
+            };
+            try
+            {
+                using var src = LoadBitmap(path);
+                img.Thumbnail = MakeThumbnail(src, 192);
+            }
+            catch (Exception ex)
+            {
+                img.Error = ex.Message;
+            }
+            plan.Images.Add(img);
+        }
+    }
+
+    void RemoveImages()
+    {
+        var plan = Current;
+        if (plan is null || _images.SelectedItems.Count == 0)
+            return;
+
+        var doomed = _images.SelectedItems.Cast<ListViewItem>()
+            .Select(i => (ReticleImage)i.Tag!).ToList();
+        foreach (var img in doomed)
+        {
+            plan.Images.Remove(img);
+            img.Thumbnail?.Dispose();
+        }
+        RefreshScopeList();
+        RebuildImageList(plan);
+        UpdatePreview();
+    }
+
+    void ClearImages()
+    {
+        var plan = Current;
+        if (plan is null || plan.Images.Count == 0)
+            return;
+        if (MessageBox.Show(this, $"Remove all {plan.Images.Count} image(s) from {plan.Def.Title}?",
+                "ScopeForge", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+            return;
+
+        foreach (var img in plan.Images)
+            img.Thumbnail?.Dispose();
+        plan.Images.Clear();
+        RefreshScopeList();
+        RebuildImageList(plan);
+        UpdatePreview();
+    }
+
+    void EditPixels()
+    {
+        var plan = Current;
+        if (plan is null || plan.Images.Count == 0)
+            return;
+
+        var img = plan.Images.FirstOrDefault(i => i.Error is null) ?? plan.Images[0];
+
+        Bitmap? edited = null;
+        using (var src = LoadBitmap(img.SourcePath))
+        using (var editor = new PixelEditorForm(src, $"Edit pixels: {img.DisplayName}"))
+        {
+            if (editor.ShowDialog(this) != DialogResult.OK)
+                return;
+            edited = editor.Edited;
+        }
+
+        if (edited is not null)
+        {
+            edited.Save(img.SourcePath, ImageFormat.Png);
+            img.Thumbnail?.Dispose();
+            img.Thumbnail = null;
+            try
+            {
+                using var fresh = LoadBitmap(img.SourcePath);
+                img.Thumbnail = MakeThumbnail(fresh, 192);
+            }
+            catch { }
+            RebuildImageList(plan);
+            UpdatePreview();
+            Status($"Pixels edited: {img.DisplayName}");
+        }
+    }
+
+    void ApplyToAll()
+    {
+        var plan = Current;
+        if (plan is null || plan.Images.Count == 0)
+        {
+            Status("Add at least one image first.");
+            return;
+        }
+
+        var others = _spec.Scopes.Where(s => !ReferenceEquals(s, plan)).ToList();
+        if (others.Any(s => s.Images.Count > 0) &&
+            MessageBox.Show(this, "Some sights already have images. Replace them with this sight's images?",
+                "ScopeForge", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            return;
+
+        foreach (var other in others)
+        {
+            foreach (var img in other.Images)
+                img.Thumbnail?.Dispose();
+            other.Images.Clear();
+            foreach (var img in plan.Images)
+            {
+                other.Images.Add(new ReticleImage
+                {
+                    SourcePath = img.SourcePath,
+                    DisplayName = img.DisplayName,
+                    Thumbnail = img.Thumbnail is null ? null : MakeThumbnail(img.Thumbnail, 192),
+                    Error = img.Error,
+                });
+            }
+        }
+
+        RefreshScopeList();
+        RebuildImageList(plan);
+        Status("Applied to all sights.");
+    }
+
+    void AddProbePattern()
+    {
+        var plan = Current;
+        if (plan is null)
+            return;
+
+        string dir = Path.Combine(Path.GetTempPath(), "ScopeForge", "probe");
+        Directory.CreateDirectory(dir);
+        string file = Path.Combine(dir, $"probe_{plan.Def.Id}.png");
+
+        // Always generate at 1024x1024; it gets resized to the template on export.
+        using (var bmp = ProbeImage.Create(1024, 1024, plan.Def.Id.ToUpperInvariant()))
+            bmp.Save(file, ImageFormat.Png);
+
+        AddImageFiles(plan, new[] { file });
+        RefreshScopeList();
+        RebuildImageList(plan);
+        UpdatePreview();
+        Status($"Probe pattern added to {plan.Def.Title}. Export it and screenshot in game.");
+    }
+
+    void AddProbePatternToAll()
+    {
+        if (MessageBox.Show(this,
+                "This adds the calibration probe to every sight, replacing their current images.\nContinue?",
+                "ScopeForge", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+            return;
+
+        string dir = Path.Combine(Path.GetTempPath(), "ScopeForge", "probe");
+        Directory.CreateDirectory(dir);
+
+        foreach (var plan in _spec.Scopes)
+        {
+            string file = Path.Combine(dir, $"probe_{plan.Def.Id}.png");
+            using (var bmp = ProbeImage.Create(1024, 1024, plan.Def.Id.ToUpperInvariant()))
+                bmp.Save(file, ImageFormat.Png);
+
+            foreach (var old in plan.Images)
+                old.Thumbnail?.Dispose();
+            plan.Images.Clear();
+            AddImageFiles(plan, new[] { file });
+        }
+
+        RefreshScopeList();
+        if (Current is { } current)
+            RebuildImageList(current);
+        UpdatePreview();
+        Status("Probe pattern added to every sight. Export, install, and screenshot in game.");
+    }
+
+    /// <summary>Applies a canvas fraction to the selected sight and refreshes the preview.</summary>
+    void SetSizeForCurrent(float fraction)
+    {
+        var plan = Current;
+        if (plan is null)
+            return;
+        plan.SizeFraction = Math.Clamp(fraction, 0.05f, 1f);
+        _size.Value = Math.Clamp((decimal)Math.Round(plan.SizeFraction * 100f),
+            _size.Minimum, _size.Maximum);
+        UpdatePreview();
+    }
+
+    /// <summary>
+    /// Reads the template once per sight to learn how big its own reticle artwork
+    /// is, which feeds the "Like the original" preset.
+    /// </summary>
+    void MeasureStockReticles()
+    {
+        if (_source is null)
+            return;
+
+        var previous = Cursor;
+        Cursor = Cursors.WaitCursor;
+        try
+        {
+            var builder = new ModBuilder(_source);
+            foreach (var plan in _spec.Scopes)
+            {
+                var target = builder.TryResolve(plan.Def);
+                if (target is not null)
+                    plan.StockSpan = target.StockSpan;
+            }
+        }
+        finally
+        {
+            Cursor = previous;
+        }
+    }
+
+    /// <summary>Adds an image to the first sight without a dialog, for UI screenshots.</summary>
+    public void DebugAddImage(string path)
+    {
+        if (_spec.Scopes.Count == 0)
+            return;
+        _scopeList.SelectedIndex = 0;
+        var plan = _spec.Scopes[0];
+        AddImageFiles(plan, new[] { path });
+        RefreshScopeList();
+        RebuildImageList(plan);
+        UpdatePreview();
+        Application.DoEvents();
+    }
+
+    static Bitmap MakeThumbnail(Image src, int size)
+    {
+        var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(bmp);
+        g.Clear(Color.Black);
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        double s = Math.Min((double)size / src.Width, (double)size / src.Height);
+        int w = Math.Max(1, (int)Math.Round(src.Width * s));
+        int h = Math.Max(1, (int)Math.Round(src.Height * s));
+        g.DrawImage(src, new Rectangle((size - w) / 2, (size - h) / 2, w, h));
+        return bmp;
+    }
+
+    static Bitmap LoadBitmap(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var ms = new MemoryStream();
+        fs.CopyTo(ms);
+        ms.Position = 0;
+        using var tmp = Image.FromStream(ms, useEmbeddedColorManagement: false, validateImageData: false);
+        return new Bitmap(tmp);
+    }
+
+    // ------------------------------------------------------ template
+
+    void ChooseTemplate()
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = "Select the Scopes mod template",
+            Filter = "Mod archive|*.zip|All files|*.*",
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK)
+            return;
+        LoadTemplate(dlg.FileName);
+    }
+
+    void TryAutoLoadTemplate()
+    {
+        string? path = _settings.TemplatePath;
+        if (path is null || (!File.Exists(path) && !Directory.Exists(path)))
+            path = TemplateSourceFactory.AutoDetect();
+
+        if (path is null)
+        {
+            Status("No template found. Use File > Choose template and point it at Scopes.zip.");
+            return;
+        }
+        LoadTemplate(path);
+    }
+
+    void LoadTemplate(string path)
+    {
+        try
+        {
+            _source?.Dispose();
+            _source = TemplateSourceFactory.Open(path);
+            _settings.TemplatePath = path;
+            _settings.Save();
+
+            _templateLabel.Text = $"Template: {_source.DisplayName}";
+            Status("Template loaded.");
+            RefreshScopeList();
+            MeasureStockReticles();
+            OnScopeChanged();
+        }
+        catch (Exception ex)
+        {
+            _source = null;
+            MessageBox.Show(this, "Could not open the template:\n\n" + ex.Message,
+                "ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    void RegenerateTexconv()
+    {
+        try
+        {
+            string p = TextureEncoder.EnsureTexconv();
+            MessageBox.Show(this, "texconv.exe is ready at:\n" + p, "ScopeForge",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    // -------------------------------------------------------- export
+
+    async void StartExport()
+    {
+        if (_source is null)
+        {
+            MessageBox.Show(this, "Load a template first (File > Choose template).",
+                "ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_outputBox.Text))
+        {
+            BrowseOutput();
+            if (string.IsNullOrWhiteSpace(_outputBox.Text))
+                return;
+        }
+
+        _spec.Name = string.IsNullOrWhiteSpace(_nameBox.Text) ? "My Custom Scopes" : _nameBox.Text.Trim();
+        _spec.Author = _authorBox.Text.Trim();
+        _spec.OutputRoot = _outputBox.Text.Trim();
+        _spec.TemplatePath = _settings.TemplatePath ?? "";
+        _spec.NaturalIntensity = (float)_intensity.Value;
+        _spec.NaturalOpacity = (float)_opacity.Value;
+        _spec.IncludeOriginal = _includeOriginal.Checked;
+        _spec.ConvertSrgbToLinear = _srgbLinear.Checked;
+        _spec.CreateZip = _createZip.Checked;
+        foreach (var scopePlan in _spec.Scopes)
+            scopePlan.RemoveCasing = _removeCasing.Checked;
+
+        if (_spec.ImageCount == 0 &&
+            MessageBox.Show(this, "No images were added, so only casing-removal options will be built.\nContinue?",
+                "ScopeForge", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+            return;
+
+        string folder = Path.Combine(_spec.OutputRoot, SafeName(_spec.Name));
+        folder = UniqueFolder(folder);
+
+        SetBusy(true);
+        Status("Building...");
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        var progress = new Progress<BuildProgress>(p =>
+        {
+            if (p.Total > 0)
+            {
+                _progressBar.Maximum = p.Total;
+                _progressBar.Value = Math.Min(p.Done, p.Total);
+            }
+            _statusLabel.Text = p.Stage;
+        });
+
+        try
+        {
+            var builder = new ModBuilder(_source);
+            var result = await Task.Run(() => builder.Build(_spec, folder, progress, token), token);
+
+            _settings.Save();
+            Status($"{result.FileCount} files written.");
+            _progressBar.Value = _progressBar.Maximum;
+
+            string msg = $"Mod written to:\n{(result.ZipPath ?? folder)}";
+            msg += $"\n\n{result.FileCount} files, {result.ByteCount / 1024.0 / 1024.0:F1} MB";
+            if (result.ZipPath is not null)
+                msg += $"\n\nZip for Arsenal:\n{Path.GetFileName(result.ZipPath)}";
+            if (result.Warnings.Count > 0)
+                msg += "\n\nWarnings:\n" + string.Join("\n", result.Warnings.Take(10));
+
+            if (MessageBox.Show(this, msg + "\n\nOpen the folder?", "ScopeForge",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                Process.Start("explorer.exe", folder);
+        }
+        catch (OperationCanceledException)
+        {
+            Status("Cancelled.");
+        }
+        catch (Exception ex)
+        {
+            Status("Export failed.");
+            MessageBox.Show(this, ex.Message, "Export failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            _cts?.Dispose();
+            _cts = null;
+            SetBusy(false);
+        }
+    }
+
+    void SetBusy(bool busy)
+    {
+        _exportButton.Enabled = !busy;
+        _progressBar.Visible = busy;
+        if (!busy)
+            _progressBar.Value = 0;
+        Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
+    }
+
+    // ------------------------------------------------------- misc
+
+    void BrowseOutput()
+    {
+        using var dlg = new FolderBrowserDialog { Description = "Where should generated mods go?" };
+        if (dlg.ShowDialog(this) == DialogResult.OK)
+        {
+            _outputBox.Text = dlg.SelectedPath;
+            _settings.OutputRoot = dlg.SelectedPath;
+            _settings.Save();
+        }
+    }
+
+    void OpenOutput()
+    {
+        string path = _outputBox.Text;
+        if (Directory.Exists(path))
+            Process.Start("explorer.exe", path);
+    }
+
+    void LoadSettingsIntoUi()
+    {
+        _nameBox.Text = _spec.Name = _settings.ModName;
+        _authorBox.Text = _spec.Author = _settings.Author;
+        _intensity.Value = Math.Clamp((decimal)_settings.NaturalIntensity, _intensity.Minimum, _intensity.Maximum);
+        _opacity.Value = Math.Clamp((decimal)_settings.NaturalOpacity, _opacity.Minimum, _opacity.Maximum);
+        _includeOriginal.Checked = _settings.IncludeOriginal;
+        _removeCasing.Checked = _settings.RemoveCasing;
+        _srgbLinear.Checked = _settings.ConvertSrgbToLinear;
+        _createZip.Checked = _settings.CreateZip;
+
+        string root = _settings.OutputRoot ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ScopeForge");
+        _outputBox.Text = _spec.OutputRoot = root;
+        _settings.OutputRoot = root;
+
+        _nameBox.TextChanged += (_, _) => _settings.ModName = _nameBox.Text;
+        _authorBox.TextChanged += (_, _) => _settings.Author = _authorBox.Text;
+        _intensity.ValueChanged += (_, _) => _settings.NaturalIntensity = (float)_intensity.Value;
+        _opacity.ValueChanged += (_, _) => _settings.NaturalOpacity = (float)_opacity.Value;
+        _includeOriginal.CheckedChanged += (_, _) => _settings.IncludeOriginal = _includeOriginal.Checked;
+        _srgbLinear.CheckedChanged += (_, _) => _settings.ConvertSrgbToLinear = _srgbLinear.Checked;
+        _createZip.CheckedChanged += (_, _) => _settings.CreateZip = _createZip.Checked;
+        _removeCasing.CheckedChanged += (_, _) =>
+        {
+            _settings.RemoveCasing = _removeCasing.Checked;
+            var plan = Current;
+            if (plan is not null)
+                plan.RemoveCasing = _removeCasing.Checked;
+        };
+    }
+
+    void Status(string text) => _statusLabel.Text = text;
+
+    void ShowAbout()
+    {
+        MessageBox.Show(this,
+            "ScopeForge\n\nGenerates Arsenal-format scope reticle mods for Helldivers 2.\n\n" +
+            "It uses an existing Scopes-style mod as a template for the shader materials, " +
+            "lens textures and casing patches, and only rewrites the reticle texture from your images.\n\n" +
+            "Texture encoding by DirectXTex (texconv).",
+            "About ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    static string SafeName(string name)
+    {
+        foreach (char c in Path.GetInvalidFileNameChars())
+            name = name.Replace(c, '_');
+        name = name.Trim();
+        return string.IsNullOrWhiteSpace(name) ? "ScopeForge mod" : name;
+    }
+
+    static string UniqueFolder(string path)
+    {
+        if (!Directory.Exists(path))
+            return path;
+        for (int i = 2; i < 1000; i++)
+        {
+            string candidate = $"{path} ({i})";
+            if (!Directory.Exists(candidate))
+                return candidate;
+        }
+        return path + " (" + Guid.NewGuid().ToString("N")[..6] + ")";
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        _settings.Save();
+        _source?.Dispose();
+        base.OnFormClosing(e);
+    }
+}

@@ -1,0 +1,70 @@
+using System.Drawing;
+
+namespace ScopeForge.Core;
+
+public enum ColourPreset
+{
+    Original,
+    Natural,
+    Cyan,
+    Green,
+    Yellow,
+    Red,
+}
+
+public sealed class ReticleImage
+{
+    public required string SourcePath { get; init; }
+    public required string DisplayName { get; init; }
+    /// <summary>Square preview thumbnail, owned by this object.</summary>
+    public Bitmap? Thumbnail { get; set; }
+    public string? Error { get; set; }
+}
+
+public sealed class ScopePlan
+{
+    public required ScopeDef Def { get; init; }
+    public List<ReticleImage> Images { get; } = new();
+    public bool RemoveCasing { get; set; } = true;
+
+    /// <summary>
+    /// How much of the texture canvas the image should fill, 0..1. Defaults to
+    /// the part of the canvas the sight actually shows, so nothing important is
+    /// cropped and nothing is blown up.
+    /// </summary>
+    public float SizeFraction { get; set; } = 1f;
+
+    /// <summary>
+    /// Fraction of the canvas the template's own reticle artwork covers, measured
+    /// from the loaded template. -1 until it has been resolved.
+    /// </summary>
+    public float StockSpan { get; set; } = -1f;
+
+    public float EffectiveSize => Math.Clamp(SizeFraction, 0.05f, 1f);
+}
+
+public sealed class ModSpec
+{
+    public ModSpec()
+    {
+        foreach (var def in ScopeCatalog.Scopes)
+            Scopes.Add(new ScopePlan { Def = def, SizeFraction = def.VisibleFraction });
+    }
+
+    public string Name { get; set; } = "My Custom Scopes";
+    public string Author { get; set; } = "";
+    public string Description { get; set; } = "Custom scope reticles generated with ScopeForge.";
+    public string OutputRoot { get; set; } = "";
+    public string TemplatePath { get; set; } = "";
+    public List<ScopePlan> Scopes { get; } = new();
+    public float NaturalIntensity { get; set; } = 1.0f;
+    public float NaturalOpacity { get; set; } = 1.0f;
+    public bool IncludeOriginal { get; set; } = true;
+    /// <summary>Store linear values (correct for a linear renderer) instead of raw sRGB bytes.</summary>
+    public bool ConvertSrgbToLinear { get; set; } = true;
+    /// <summary>Also emit a .zip of the mod folder so it can be dropped straight into Arsenal.</summary>
+    public bool CreateZip { get; set; } = true;
+
+    public IEnumerable<ScopePlan> WithImages => Scopes.Where(s => s.Images.Count > 0);
+    public int ImageCount => Scopes.Sum(s => s.Images.Count);
+}
