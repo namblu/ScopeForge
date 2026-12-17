@@ -26,6 +26,8 @@ public sealed class MainForm : Form
     readonly CheckBox _srgbLinear = new();
     readonly CheckBox _createZip = new();
     readonly NumericUpDown _size = new();
+    readonly NumericUpDown _previewSize = new();
+    bool _syncingSize;
     readonly ComboBox _backdropBox = new();
     readonly Image?[] _backgrounds = LoadBackgrounds();
 
@@ -214,12 +216,7 @@ public sealed class MainForm : Form
         _size.Maximum = 100m;
         _size.Width = 70;
         _size.Value = 100m;
-        _size.ValueChanged += (_, _) =>
-        {
-            if (Current is { } plan)
-                plan.SizeFraction = (float)_size.Value / 100f;
-            UpdatePreview();
-        };
+        _size.ValueChanged += (_, _) => OnSizeInputChanged(_size);
 
         var sizeButtons = new FlowLayoutPanel
         {
@@ -277,8 +274,46 @@ public sealed class MainForm : Form
 
         // preview
         var previewGroup = new GroupBox { Text = "Preview", Dock = DockStyle.Fill, Padding = new Padding(6) };
+        var previewLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+        };
+        previewLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        previewLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        previewLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+
         _preview.Dock = DockStyle.Fill;
-        previewGroup.Controls.Add(_preview);
+        _preview.ZoomStep += StepPreviewSize;
+
+        _previewSize.DecimalPlaces = 0;
+        _previewSize.Increment = 5m;
+        _previewSize.Minimum = 5m;
+        _previewSize.Maximum = 100m;
+        _previewSize.Value = 100m;
+        _previewSize.Width = 64;
+        _previewSize.TextAlign = HorizontalAlignment.Right;
+        _previewSize.ValueChanged += (_, _) => OnSizeInputChanged(_previewSize);
+
+        var previewSizeBar = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+        };
+        previewSizeBar.Controls.Add(new Label
+        {
+            Text = "Image size % (scroll the preview to resize)",
+            AutoSize = true,
+            Margin = new Padding(0, 6, 6, 0),
+        });
+        previewSizeBar.Controls.Add(_previewSize);
+        previewSizeBar.Controls.Add(new Label { Text = "%", AutoSize = true, Margin = new Padding(2, 6, 0, 0) });
+
+        previewLayout.Controls.Add(_preview, 0, 0);
+        previewLayout.Controls.Add(previewSizeBar, 0, 1);
+        previewGroup.Controls.Add(previewLayout);
 
         right.Controls.Add(imagesPanel, 0, 0);
         right.Controls.Add(previewGroup, 0, 1);
@@ -376,8 +411,14 @@ public sealed class MainForm : Form
         if (plan is null)
             return;
         _removeCasing.Checked = plan.RemoveCasing;
-        _size.Value = Math.Clamp((decimal)Math.Round(plan.EffectiveSize * 100f),
-            _size.Minimum, _size.Maximum);
+        _syncingSize = true;
+        try
+        {
+            _size.Value = Math.Clamp((decimal)Math.Round(plan.EffectiveSize * 100f),
+                _size.Minimum, _size.Maximum);
+            _previewSize.Value = _size.Value;
+        }
+        finally { _syncingSize = false; }
         RebuildImageList(plan);
     }
 
@@ -640,9 +681,50 @@ public sealed class MainForm : Form
         if (plan is null)
             return;
         plan.SizeFraction = Math.Clamp(fraction, 0.05f, 1f);
-        _size.Value = Math.Clamp((decimal)Math.Round(plan.SizeFraction * 100f),
-            _size.Minimum, _size.Maximum);
+        _syncingSize = true;
+        try
+        {
+            _size.Value = Math.Clamp((decimal)Math.Round(plan.SizeFraction * 100f),
+                _size.Minimum, _size.Maximum);
+            _previewSize.Value = _size.Value;
+        }
+        finally { _syncingSize = false; }
         UpdatePreview();
+    }
+
+    // Both size boxes (Options and below the preview) edit the same value:
+    // the fraction of the texture canvas the image occupies for this sight.
+    void OnSizeInputChanged(NumericUpDown source)
+    {
+        if (_syncingSize)
+            return;
+        _syncingSize = true;
+        try
+        {
+            decimal v = source.Value;
+            if (!ReferenceEquals(source, _size))
+                _size.Value = v;
+            if (!ReferenceEquals(source, _previewSize))
+                _previewSize.Value = v;
+            if (Current is { } plan)
+                plan.SizeFraction = (float)v / 100f;
+            UpdatePreview();
+        }
+        finally
+        {
+            _syncingSize = false;
+        }
+    }
+
+    // Mouse wheel over the preview: one notch = one increment (5%).
+    void StepPreviewSize(int steps)
+    {
+        if (Current is null)
+            return;
+        decimal v = Math.Clamp(
+            _previewSize.Value + steps * _previewSize.Increment,
+            _previewSize.Minimum, _previewSize.Maximum);
+        _previewSize.Value = v;
     }
 
     /// <summary>

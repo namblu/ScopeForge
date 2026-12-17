@@ -33,8 +33,13 @@ public sealed class PreviewPanel : Control
     {
         DoubleBuffered = true;
         ResizeRedraw = true;
+        SetStyle(ControlStyles.Selectable, true);
+        TabStop = false;
         BackColor = Color.FromArgb(24, 26, 28);
     }
+
+    /// <summary>Raised when the mouse wheel is turned over the preview. +1 = bigger, -1 = smaller.</summary>
+    public event Action<int>? ZoomStep;
 
     [Browsable(false)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -312,6 +317,22 @@ public sealed class PreviewPanel : Control
         _dragOffset = new Point(
             Math.Clamp(_dragOffset.X, -limitX, limitX),
             Math.Clamp(_dragOffset.Y, -limitY, limitY));
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        // Take focus so the wheel goes to the preview while the pointer is over it.
+        if (CanFocus)
+            Focus();
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (_image is null || e.Delta == 0)
+            return;
+        ZoomStep?.Invoke(e.Delta > 0 ? 1 : -1);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
