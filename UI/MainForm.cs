@@ -772,7 +772,8 @@ public sealed class MainForm : Form
     {
         var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bmp);
-        g.Clear(Color.Black);
+        // Keep the source's transparency so the preview backdrop shows through.
+        g.Clear(Color.Transparent);
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         double s = Math.Min((double)size / src.Width, (double)size / src.Height);
