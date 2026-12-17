@@ -28,7 +28,7 @@ public sealed record ScopeDef(
     // fraction of the shorter side.
     LensShape Shape = LensShape.Circle,
     float LensAspect = 1f,
-    float LensCorner = 0.2f);
+    float LensCorner = 0.1f);
 
 /// <summary>
 /// The sights that exist in game, mapped to the template folders that carry
@@ -73,13 +73,13 @@ public static class ScopeCatalog
             "reflex/reflex scope - no casing - unit", Array.Empty<string>(), Array.Empty<string>(),
             // Measured: the window is a tall rectangle, ~9 rings wide by ~12 high,
             // so width is the limit.
-            0.88f, LensShape.RoundedRectangle, 9f / 12f, 0.3f),
+            0.88f, LensShape.RoundedRectangle, 9f / 12f, 0.1f),
 
         new("holo", "Holo Sight", "HOLO SIGHT",
             "holo/holo tex default", "holo/holo mat default", "holo/holo tex clear",
             "holo/holo scope - no casing - unit", Array.Empty<string>(), Array.Empty<string>(),
             // Measured: the 9th ring meets the sides.
-            0.90f, LensShape.RoundedRectangle, 1f, 0.22f),
+            0.90f, LensShape.RoundedRectangle, 1f, 0.1f),
 
         new("support", "Support Scope", "SUPPORT SCOPE",
             "support scope/support scope tex default", "support scope/support scope mat default",
@@ -94,7 +94,7 @@ public static class ScopeCatalog
             "railgun/railgun scope - no casing - unit",
             new[] { "railgun/railgun tex outer clean" }, Array.Empty<string>(),
             // Measured: only the 5th ring fits at the corners.
-            0.50f, LensShape.RoundedRectangle, 1f, 0.22f),
+            0.50f, LensShape.RoundedRectangle, 1f, 0.1f),
 
         new("maxigun", "Maxigun Sight", "MAXIGUN SIGHT",
             "M1000/M1000 Holo Sight - Tex - Base",
