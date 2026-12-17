@@ -19,7 +19,7 @@ public sealed class PixelEditorForm : Form
 
     public Bitmap? Edited { get; private set; }
 
-    public PixelEditorForm(Image source, string title)
+    public PixelEditorForm(Image source, string title, bool dark = false)
     {
         Text = title;
         _orig = new Bitmap(source);
@@ -68,6 +68,8 @@ public sealed class PixelEditorForm : Form
         Controls.Add(bottom);
         AcceptButton = okBtn;
         CancelButton = cancelBtn;
+
+        Theme.Apply(this, dark);
     }
 
     void SetTool(bool paint)

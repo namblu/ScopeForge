@@ -25,6 +25,9 @@ public sealed class MainForm : Form
     readonly CheckBox _removeCasing = new();
     readonly CheckBox _srgbLinear = new();
     readonly CheckBox _createZip = new();
+    readonly CheckBox _darkTheme = new();
+    readonly ToolStripMenuItem _darkThemeMenu = new("Dark &theme") { CheckOnClick = true };
+    bool _syncingTheme;
     readonly NumericUpDown _size = new();
     readonly NumericUpDown _previewSize = new();
     bool _syncingSize;
@@ -51,6 +54,7 @@ public sealed class MainForm : Form
 
         BuildUi();
         LoadSettingsIntoUi();
+        Theme.Apply(this, _settings.DarkTheme);
 
         Shown += (_, _) => TryAutoLoadTemplate();
     }
@@ -74,6 +78,15 @@ public sealed class MainForm : Form
         toolsMenu.DropDownItems.Add("Add probe pattern to every sight", null, (_, _) => AddProbePatternToAll());
         toolsMenu.DropDownItems.Add("Regenerate texconv.exe", null, (_, _) => RegenerateTexconv());
         menu.Items.Add(toolsMenu);
+
+        var viewMenu = new ToolStripMenuItem("&View");
+        _darkThemeMenu.CheckedChanged += (_, _) =>
+        {
+            if (!_syncingTheme)
+                SetDarkTheme(_darkThemeMenu.Checked);
+        };
+        viewMenu.DropDownItems.Add(_darkThemeMenu);
+        menu.Items.Add(viewMenu);
 
         var helpMenu = new ToolStripMenuItem("&Help");
         helpMenu.DropDownItems.Add("About", null, (_, _) => ShowAbout());
@@ -179,7 +192,13 @@ public sealed class MainForm : Form
 
         // settings
         var settingsPanel = new GroupBox { Text = "Options", Dock = DockStyle.Fill, Padding = new Padding(8) };
-        var settingsFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        var settingsFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoScroll = true,
+        };
 
         var intensityLabel = new Label { Text = "Natural brightness (emissive intensity)", AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
         _intensity.DecimalPlaces = 2;
@@ -243,6 +262,15 @@ public sealed class MainForm : Form
         _createZip.AutoSize = true;
         _createZip.Margin = new Padding(0, 4, 0, 0);
 
+        _darkTheme.Text = "Dark theme";
+        _darkTheme.AutoSize = true;
+        _darkTheme.Margin = new Padding(0, 4, 0, 0);
+        _darkTheme.CheckedChanged += (_, _) =>
+        {
+            if (!_syncingTheme)
+                SetDarkTheme(_darkTheme.Checked);
+        };
+
         var hint = new Label
         {
             Text = "Colour presets (Original / Natural / Cyan / Green / Yellow / Red)\nare always exported; pick one per scope inside Arsenal.",
@@ -266,7 +294,7 @@ public sealed class MainForm : Form
         {
             intensityLabel, _intensity, opacityLabel, _opacity,
             sizeLabel, _size, sizeButtons,
-            _includeOriginal, _removeCasing, _srgbLinear, _createZip,
+            _includeOriginal, _removeCasing, _srgbLinear, _createZip, _darkTheme,
             backdropLabel, _backdropBox,
             hint,
         });
@@ -566,7 +594,7 @@ public sealed class MainForm : Form
 
         Bitmap? edited = null;
         using (var src = LoadBitmap(img.SourcePath))
-        using (var editor = new PixelEditorForm(src, $"Edit pixels: {img.DisplayName}"))
+        using (var editor = new PixelEditorForm(src, $"Edit pixels: {img.DisplayName}", _settings.DarkTheme))
         {
             if (editor.ShowDialog(this) != DialogResult.OK)
                 return;
@@ -990,6 +1018,13 @@ public sealed class MainForm : Form
         _removeCasing.Checked = _settings.RemoveCasing;
         _srgbLinear.Checked = _settings.ConvertSrgbToLinear;
         _createZip.Checked = _settings.CreateZip;
+        _syncingTheme = true;
+        try
+        {
+            _darkTheme.Checked = _settings.DarkTheme;
+            _darkThemeMenu.Checked = _settings.DarkTheme;
+        }
+        finally { _syncingTheme = false; }
         _backdropBox.SelectedIndex = Math.Clamp(_settings.PreviewBackground, 0, _backdropBox.Items.Count - 1);
 
         string root = _settings.OutputRoot ?? Path.Combine(
@@ -1009,6 +1044,22 @@ public sealed class MainForm : Form
             if (plan is not null)
                 plan.RemoveCasing = _removeCasing.Checked;
         };
+    }
+
+    void SetDarkTheme(bool dark)
+    {
+        _settings.DarkTheme = dark;
+        _settings.Save();
+
+        _syncingTheme = true;
+        try
+        {
+            _darkTheme.Checked = dark;
+            _darkThemeMenu.Checked = dark;
+        }
+        finally { _syncingTheme = false; }
+
+        Theme.Apply(this, dark);
     }
 
     void Status(string text) => _statusLabel.Text = text;

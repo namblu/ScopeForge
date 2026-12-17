@@ -17,6 +17,8 @@ public sealed class AppSettings
     public bool CreateZip { get; set; } = true;
     /// <summary>Preview backdrop: 0 = none, 1..3 = embedded scene image.</summary>
     public int PreviewBackground { get; set; } = 1;
+    /// <summary>Use the dark colour scheme for the window and dialogs.</summary>
+    public bool DarkTheme { get; set; }
 
     static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),

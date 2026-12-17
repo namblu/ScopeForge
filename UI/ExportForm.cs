@@ -129,6 +129,8 @@ public sealed class ExportForm : Form
         Controls.Add(layout);
         AcceptButton = exportBtn;
         CancelButton = closeBtn;
+
+        Theme.Apply(this, _settings.DarkTheme);
     }
 
     static Label Label(string text) => new()
