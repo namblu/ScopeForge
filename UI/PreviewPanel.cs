@@ -48,10 +48,21 @@ public sealed class PreviewPanel : Control
         get => _image;
         set
         {
+            bool changed = !ReferenceEquals(_image, value);
             _image = value;
-            _dragOffset = Point.Empty; // a new image starts centred
+            if (changed)
+                _dragOffset = Point.Empty; // a new image starts centred
             Invalidate();
         }
+    }
+
+    /// <summary>Puts the artwork back in the centre of the lens.</summary>
+    public void CenterImage()
+    {
+        if (_dragOffset.IsEmpty)
+            return;
+        _dragOffset = Point.Empty;
+        Invalidate();
     }
 
     [Browsable(false)]

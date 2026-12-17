@@ -310,6 +310,9 @@ public sealed class MainForm : Form
         });
         previewSizeBar.Controls.Add(_previewSize);
         previewSizeBar.Controls.Add(new Label { Text = "%", AutoSize = true, Margin = new Padding(2, 6, 0, 0) });
+        var centreButton = new Button { Text = "Centre image", AutoSize = true };
+        centreButton.Click += (_, _) => _preview.CenterImage();
+        previewSizeBar.Controls.Add(centreButton);
 
         previewLayout.Controls.Add(_preview, 0, 0);
         previewLayout.Controls.Add(previewSizeBar, 0, 1);
