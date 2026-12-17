@@ -30,7 +30,7 @@ public sealed class ModBuilder
 
     public sealed record ReticleTarget(string PatchName, byte[] PatchBytes, byte[] GpuBytes,
                                        PatchEntry Entry, float StockSpan);
-    sealed record ReticleOption(string Label, string Folder);
+    sealed record ReticleOption(string Label, string Folder, string? Image = null);
 
     public BuildResult Build(ModSpec spec, string outputDir,
                              IProgress<BuildProgress>? progress, CancellationToken ct)
@@ -75,7 +75,8 @@ public sealed class ModBuilder
             {
                 string folder = $"{def.Id}/original";
                 CopyFolder(def.ReticleFolder, Path.Combine(outputDir, def.Id, "original"), result);
-                options.Add(new ReticleOption("Original", folder));
+                string? thumb = WriteStockThumbnail(def, target, outputDir, result);
+                options.Add(new ReticleOption("Original", folder, thumb));
             }
 
             for (int i = 0; i < plan.Images.Count; i++)
@@ -89,7 +90,8 @@ public sealed class ModBuilder
                 {
                     WriteReticleFolder(plan, target, img, Path.Combine(outputDir, def.Id, $"reticle {i + 1}"),
                         spec.ConvertSrgbToLinear, result);
-                    options.Add(new ReticleOption(label, $"{def.Id}/reticle {i + 1}"));
+                    string? thumb = WriteImageThumbnail(def, img, i + 1, outputDir, result);
+                    options.Add(new ReticleOption(label, $"{def.Id}/reticle {i + 1}", thumb));
                 }
                 catch (Exception ex)
                 {
@@ -295,6 +297,36 @@ public sealed class ModBuilder
         result.ByteCount += target.PatchBytes.Length + gpu.Length;
     }
 
+    // 700x700 option-card thumbnails, written flat next to manifest.json.
+    string? WriteImageThumbnail(ScopeDef def, ReticleImage img, int index, string outputDir, BuildResult result)
+    {
+        string name = $"thumb_{def.Id}_{index}.png";
+        string dest = Path.Combine(outputDir, name);
+        try
+        {
+            Thumbnails.SaveFromImage(img.SourcePath, dest);
+            result.FileCount++;
+            result.ByteCount += new FileInfo(dest).Length;
+            return name;
+        }
+        catch (Exception ex)
+        {
+            _warnings.Add($"{def.Title} thumbnail: {ex.Message}");
+            return null;
+        }
+    }
+
+    string? WriteStockThumbnail(ScopeDef def, ReticleTarget target, string outputDir, BuildResult result)
+    {
+        string name = $"thumb_{def.Id}_original.png";
+        string dest = Path.Combine(outputDir, name);
+        if (!Thumbnails.TrySaveStock(target.GpuBytes, target.Entry, dest))
+            return null;
+        result.FileCount++;
+        result.ByteCount += new FileInfo(dest).Length;
+        return name;
+    }
+
     void CopyFile(string folder, string file, string dest, BuildResult result)
     {
         byte[] data = _src.Read(folder, file);
@@ -439,14 +471,19 @@ public sealed class ModBuilder
 
             foreach (var (def, options) in reticleGroups)
             {
+                string? groupImage = options.Select(o => o.Image).FirstOrDefault(i => i is not null);
                 w.WriteStartObject();
                 w.WriteString("Name", $"{def.GroupName} RETICLE");
+                if (groupImage is not null)
+                    w.WriteString("Image", groupImage);
                 w.WriteStartArray("SubOptions");
                 foreach (var opt in options)
                 {
                     w.WriteStartObject();
                     w.WriteString("Name", opt.Label);
                     w.WriteString("Description", "");
+                    if (opt.Image is not null)
+                        w.WriteString("Image", opt.Image);
                     WriteInclude(w, ReticleInclude(def, opt.Folder));
                     w.WriteEndObject();
                 }
