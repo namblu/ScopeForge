@@ -25,10 +25,6 @@ public sealed class MainForm : Form
     readonly CheckBox _srgbLinear = new();
     readonly CheckBox _createZip = new();
     readonly NumericUpDown _size = new();
-    readonly TextBox _nameBox = new();
-    readonly TextBox _authorBox = new();
-    readonly TextBox _outputBox = new();
-    readonly Button _exportButton = new();
     readonly ToolStripProgressBar _progressBar = new();
     readonly ToolStripStatusLabel _statusLabel = new();
     readonly ToolStripStatusLabel _templateLabel = new();
@@ -55,7 +51,7 @@ public sealed class MainForm : Form
         var menu = new MenuStrip();
         var fileMenu = new ToolStripMenuItem("&File");
         fileMenu.DropDownItems.Add("Choose template (Scopes.zip)...", null, (_, _) => ChooseTemplate());
-        fileMenu.DropDownItems.Add("Export mod...", null, (_, _) => StartExport());
+        fileMenu.DropDownItems.Add("Export mod...", null, (_, _) => OpenExportDialog());
         fileMenu.DropDownItems.Add(new ToolStripSeparator());
         fileMenu.DropDownItems.Add("Open output folder", null, (_, _) => OpenOutput());
         fileMenu.DropDownItems.Add(new ToolStripSeparator());
@@ -71,64 +67,17 @@ public sealed class MainForm : Form
         var helpMenu = new ToolStripMenuItem("&Help");
         helpMenu.DropDownItems.Add("About", null, (_, _) => ShowAbout());
         menu.Items.Add(helpMenu);
+
+        // Export button on the nav bar: opens the export window.
+        var exportItem = new ToolStripButton("Export mod...")
+        {
+            Alignment = ToolStripItemAlignment.Right,
+            DisplayStyle = ToolStripItemDisplayStyle.Text,
+            Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+        };
+        exportItem.Click += (_, _) => OpenExportDialog();
+        menu.Items.Add(exportItem);
         MainMenuStrip = menu;
-
-        // ---- bottom bar -------------------------------------------------
-        // Mod name, Author and Output share one column; the export button
-        // sits under the output row.
-        var bottom = new TableLayoutPanel
-        {
-            Dock = DockStyle.Bottom,
-            ColumnCount = 1,
-            RowCount = 4,
-            Padding = new Padding(8, 4, 8, 4),
-            Height = 116,
-        };
-        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 28));
-        bottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-        bottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-        bottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-        bottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
-
-        bottom.Controls.Add(Label("Mod name"), 0, 0);
-        _nameBox.Dock = DockStyle.Fill;
-        _nameBox.TextChanged += (_, _) => _spec.Name = _nameBox.Text;
-        bottom.Controls.Add(_nameBox, 0, 0);
-
-        bottom.Controls.Add(Label("Author"), 0, 1);
-        _authorBox.Dock = DockStyle.Fill;
-        _authorBox.TextChanged += (_, _) => _spec.Author = _authorBox.Text;
-        bottom.Controls.Add(_authorBox, 0, 1);
-
-        bottom.Controls.Add(Label("Output"), 0, 2);
-        var outputRow = new TableLayoutPanel
-        {
-            ColumnCount = 2,
-            Dock = DockStyle.Fill,
-            Margin = new Padding(0, 2, 0, 2),
-        };
-        outputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        outputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 36));
-        _outputBox.Dock = DockStyle.Fill;
-        _outputBox.Margin = new Padding(0, 0, 4, 0);
-        var browse = new Button { Text = "...", Dock = DockStyle.Fill };
-        browse.Click += (_, _) => BrowseOutput();
-        outputRow.Controls.Add(_outputBox, 0, 0);
-        outputRow.Controls.Add(browse, 1, 0);
-        bottom.Controls.Add(outputRow, 0, 2);
-
-        var exportRow = new TableLayoutPanel
-        {
-            ColumnCount = 1,
-            Dock = DockStyle.Fill,
-            Height = 28,
-        };
-        _exportButton.Text = "Export mod";
-        _exportButton.Dock = DockStyle.Fill;
-        _exportButton.Height = 28;
-        _exportButton.Click += (_, _) => StartExport();
-        exportRow.Controls.Add(_exportButton, 0, 0);
-        bottom.Controls.Add(exportRow, 0, 3);
 
         // ---- status strip -----------------------------------------------
         var status = new StatusStrip();
@@ -304,7 +253,6 @@ public sealed class MainForm : Form
         main.Controls.Add(right, 1, 0);
 
         Controls.Add(main);
-        Controls.Add(bottom);
         Controls.Add(status);
         Controls.Add(menu);
 
@@ -750,6 +698,26 @@ public sealed class MainForm : Form
 
     // -------------------------------------------------------- export
 
+    void OpenExportDialog()
+    {
+        if (_source is null)
+        {
+            MessageBox.Show(this, "Load a template first (File > Choose template).",
+                "ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_spec.OutputRoot))
+            _spec.OutputRoot = _settings.OutputRoot ?? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ScopeForge");
+        if (string.IsNullOrWhiteSpace(_spec.Name))
+            _spec.Name = _settings.ModName;
+
+        using var dlg = new ExportForm(_settings, _spec);
+        if (dlg.ShowDialog(this) == DialogResult.OK && dlg.StartRequested)
+            StartExport();
+    }
+
     async void StartExport()
     {
         if (_source is null)
@@ -758,16 +726,9 @@ public sealed class MainForm : Form
                 "ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        if (string.IsNullOrWhiteSpace(_outputBox.Text))
-        {
-            BrowseOutput();
-            if (string.IsNullOrWhiteSpace(_outputBox.Text))
-                return;
-        }
+        if (string.IsNullOrWhiteSpace(_spec.OutputRoot))
+            return;
 
-        _spec.Name = string.IsNullOrWhiteSpace(_nameBox.Text) ? "My Custom Scopes" : _nameBox.Text.Trim();
-        _spec.Author = _authorBox.Text.Trim();
-        _spec.OutputRoot = _outputBox.Text.Trim();
         _spec.TemplatePath = _settings.TemplatePath ?? "";
         _spec.NaturalIntensity = (float)_intensity.Value;
         _spec.NaturalOpacity = (float)_opacity.Value;
@@ -838,7 +799,6 @@ public sealed class MainForm : Form
 
     void SetBusy(bool busy)
     {
-        _exportButton.Enabled = !busy;
         _progressBar.Visible = busy;
         if (!busy)
             _progressBar.Value = 0;
@@ -847,28 +807,17 @@ public sealed class MainForm : Form
 
     // ------------------------------------------------------- misc
 
-    void BrowseOutput()
-    {
-        using var dlg = new FolderBrowserDialog { Description = "Where should generated mods go?" };
-        if (dlg.ShowDialog(this) == DialogResult.OK)
-        {
-            _outputBox.Text = dlg.SelectedPath;
-            _settings.OutputRoot = dlg.SelectedPath;
-            _settings.Save();
-        }
-    }
-
     void OpenOutput()
     {
-        string path = _outputBox.Text;
+        string path = _spec.OutputRoot;
         if (Directory.Exists(path))
             Process.Start("explorer.exe", path);
     }
 
     void LoadSettingsIntoUi()
     {
-        _nameBox.Text = _spec.Name = _settings.ModName;
-        _authorBox.Text = _spec.Author = _settings.Author;
+        _spec.Name = _settings.ModName;
+        _spec.Author = _settings.Author;
         _intensity.Value = Math.Clamp((decimal)_settings.NaturalIntensity, _intensity.Minimum, _intensity.Maximum);
         _opacity.Value = Math.Clamp((decimal)_settings.NaturalOpacity, _opacity.Minimum, _opacity.Maximum);
         _includeOriginal.Checked = _settings.IncludeOriginal;
@@ -878,11 +827,9 @@ public sealed class MainForm : Form
 
         string root = _settings.OutputRoot ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ScopeForge");
-        _outputBox.Text = _spec.OutputRoot = root;
+        _spec.OutputRoot = root;
         _settings.OutputRoot = root;
 
-        _nameBox.TextChanged += (_, _) => _settings.ModName = _nameBox.Text;
-        _authorBox.TextChanged += (_, _) => _settings.Author = _authorBox.Text;
         _intensity.ValueChanged += (_, _) => _settings.NaturalIntensity = (float)_intensity.Value;
         _opacity.ValueChanged += (_, _) => _settings.NaturalOpacity = (float)_opacity.Value;
         _includeOriginal.CheckedChanged += (_, _) => _settings.IncludeOriginal = _includeOriginal.Checked;
