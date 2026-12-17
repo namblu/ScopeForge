@@ -18,7 +18,6 @@ public sealed class PreviewPanel : Control
     float _imageScale = 1f;
     Color _tint = Color.White;
 
-    private Rectangle _lens = Rectangle.Empty;
     private Point _dragOffset = Point.Empty;
     private bool _dragging;
 
@@ -34,7 +33,12 @@ public sealed class PreviewPanel : Control
     public Image? Image
     {
         get => _image;
-        set { _image = value; Invalidate(); }
+        set
+        {
+            _image = value;
+            _dragOffset = Point.Empty; // a new image starts centred
+            Invalidate();
+        }
     }
 
     [Browsable(false)]
@@ -181,7 +185,6 @@ public sealed class PreviewPanel : Control
         if (art.Contains(e.X, e.Y))
         {
             _dragging = true;
-            _dragOffset = new Point(e.X - art.Left, e.Y - art.Top);
             _lastMouse = new Point(e.X, e.Y);
         }
     }
@@ -189,11 +192,37 @@ public sealed class PreviewPanel : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (!_dragging || e.Button != MouseButtons.Left)
+        if (!_dragging)
+        {
+            // Hover feedback: show a move cursor when the artwork is under the pointer.
+            var hover = ArtRect();
+            Cursor = _image is not null && hover.Contains(e.X, e.Y) ? Cursors.SizeAll : Cursors.Default;
             return;
-        _dragOffset = new Point(_dragOffset.X + e.X - _lastMouse.X, _dragOffset.Y + e.Y - _lastMouse.Y);
+        }
+        if (e.Button != MouseButtons.Left)
+            return;
+
+        _dragOffset = new Point(
+            _dragOffset.X + e.X - _lastMouse.X,
+            _dragOffset.Y + e.Y - _lastMouse.Y);
         _lastMouse = new Point(e.X, e.Y);
+        ClampDrag();
         Invalidate();
+    }
+
+    // Keep the artwork's centre inside the lens so it can never be dragged
+    // completely out of view.
+    private void ClampDrag()
+    {
+        var lens = Lens();
+        if (lens.Width < 2)
+            return;
+        int margin = 20;
+        int limitX = Math.Max(0, lens.Width / 2 - margin);
+        int limitY = Math.Max(0, lens.Height / 2 - margin);
+        _dragOffset = new Point(
+            Math.Clamp(_dragOffset.X, -limitX, limitX),
+            Math.Clamp(_dragOffset.Y, -limitY, limitY));
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
