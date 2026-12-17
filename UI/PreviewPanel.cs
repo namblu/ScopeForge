@@ -90,13 +90,16 @@ public sealed class PreviewPanel : Control
         set { _tint = value; Invalidate(); }
     }
 
-    /// <summary>How much of the lens width the artwork covers, 0..1.</summary>
+    /// <summary>
+    /// How much bigger than the lens window the artwork is drawn, as a fraction
+    /// of the lens: 1 fits the window exactly, &gt;1 is enlarged and cropped by it.
+    /// </summary>
     [Browsable(false)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public float ImageScale
     {
         get => _imageScale;
-        set { _imageScale = Math.Clamp(value, 0.02f, 1f); Invalidate(); }
+        set { _imageScale = Math.Clamp(value, 0.02f, 4f); Invalidate(); }
     }
 
     [Browsable(false)]
@@ -291,7 +294,7 @@ public sealed class PreviewPanel : Control
         if (lens.Width < 2 || lens.Height < 2)
             return Rectangle.Empty;
 
-        float scale = Math.Clamp(_imageScale, 0.02f, 1f);
+        float scale = Math.Clamp(_imageScale, 0.02f, 4f);
         int artW = Math.Max(2, (int)Math.Round(lens.Width * scale));
         int artH = Math.Max(2, (int)Math.Round(lens.Height * scale));
         return new Rectangle(

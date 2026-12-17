@@ -233,7 +233,7 @@ public sealed class MainForm : Form
         _size.DecimalPlaces = 0;
         _size.Increment = 5m;
         _size.Minimum = 5m;
-        _size.Maximum = 100m;
+        _size.Maximum = 200m;
         _size.Width = 70;
         _size.Value = 100m;
         _size.ValueChanged += (_, _) => OnSizeInputChanged(_size);
@@ -328,7 +328,7 @@ public sealed class MainForm : Form
         _previewSize.DecimalPlaces = 0;
         _previewSize.Increment = 5m;
         _previewSize.Minimum = 5m;
-        _previewSize.Maximum = 100m;
+        _previewSize.Maximum = 200m;
         _previewSize.Value = 100m;
         _previewSize.Width = 64;
         _previewSize.TextAlign = HorizontalAlignment.Right;
@@ -722,7 +722,7 @@ public sealed class MainForm : Form
         var plan = Current;
         if (plan is null)
             return;
-        plan.SizeFraction = Math.Clamp(fraction, 0.05f, 1f);
+        plan.SizeFraction = Math.Clamp(fraction, 0.05f, 2f);
         _syncingSize = true;
         try
         {

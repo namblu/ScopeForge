@@ -28,9 +28,10 @@ public sealed class ScopePlan
     public bool RemoveCasing { get; set; } = true;
 
     /// <summary>
-    /// How much of the texture canvas the image should fill, 0..1. Defaults to
+    /// How much of the texture canvas the image should fill, 0..2. Defaults to
     /// the part of the canvas the sight actually shows, so nothing important is
-    /// cropped and nothing is blown up.
+    /// cropped and nothing is blown up. Values above 1 enlarge the image past the
+    /// canvas (the lens then shows a cropped, zoomed-in centre).
     /// </summary>
     public float SizeFraction { get; set; } = 1f;
 
@@ -40,7 +41,7 @@ public sealed class ScopePlan
     /// </summary>
     public float StockSpan { get; set; } = -1f;
 
-    public float EffectiveSize => Math.Clamp(SizeFraction, 0.05f, 1f);
+    public float EffectiveSize => Math.Clamp(SizeFraction, 0.05f, 2f);
 }
 
 public sealed class ModSpec

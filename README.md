@@ -42,7 +42,10 @@ Options:
   sRGB bytes stored instead of linear values.
 - "Also write a .zip I can drop into Arsenal" (default on).
 - Reticle size controls: "Fit the sight" (default), "Like the original" (uses the
-  size the template's own artwork occupies), or any %.
+  size the template's own artwork occupies), or any % from 5 to 200. Values above
+  100% enlarge the image past the canvas, so the lens shows a zoomed-in centre.
+  The image size box under the preview, mouse-wheel over the preview, and
+  "Centre image" button control the same values.
 
 ### Headless build
 

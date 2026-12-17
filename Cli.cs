@@ -76,7 +76,7 @@ internal static class Cli
                     int eq = sizeSpec.IndexOf('=');
                     if (eq <= 0 || !float.TryParse(sizeSpec[(eq + 1)..], out float pct))
                     { Console.Error.WriteLine($"Bad --size '{sizeSpec}'"); return 2; }
-                    sizes[sizeSpec[..eq]] = Math.Clamp(pct / 100f, 0.05f, 1f);
+                    sizes[sizeSpec[..eq]] = Math.Clamp(pct / 100f, 0.05f, 2f);
                     break;
                 }
             }

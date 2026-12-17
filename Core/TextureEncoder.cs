@@ -41,7 +41,7 @@ public static class TextureEncoder
     public static Bitmap Prepare(Image source, int width, int height, bool grayscale,
                                  bool convertSrgbToLinear = true, float fraction = 1f)
     {
-        fraction = Math.Clamp(fraction, 0.02f, 1f);
+        fraction = Math.Clamp(fraction, 0.02f, 2f);
         var bmp = new Bitmap(width, height, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bmp))
         {
