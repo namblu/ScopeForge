@@ -24,6 +24,7 @@ public sealed class PreviewPanel : Control
     float _lensAspect = 1f;
     float _lensCorner = 0.2f;
     Image? _backdrop;
+    bool _showGuides;
 
     private Point _dragOffset = Point.Empty;
     private bool _dragging;
@@ -133,6 +134,15 @@ public sealed class PreviewPanel : Control
         set { _backdrop = value; Invalidate(); }
     }
 
+    /// <summary>Draw horizontal and vertical lines through the centre of the lens.</summary>
+    [Browsable(false)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool ShowGuides
+    {
+        get => _showGuides;
+        set { _showGuides = value; Invalidate(); }
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
@@ -196,6 +206,15 @@ public sealed class PreviewPanel : Control
         }
         using (var pen = new Pen(Color.FromArgb(90, 110, 120), 2f))
             g.DrawPath(pen, lensPath);
+
+        if (_showGuides)
+        {
+            int midY = lens.Top + lens.Height / 2;
+            int midX = lens.Left + lens.Width / 2;
+            using var guide = new Pen(Color.FromArgb(170, 110, 215, 235), 1f);
+            g.DrawLine(guide, lens.Left, midY, lens.Right, midY);
+            g.DrawLine(guide, midX, lens.Top, midX, lens.Bottom);
+        }
 
         using (var cross = new Pen(Color.FromArgb(70, 120, 130), 1f))
         {

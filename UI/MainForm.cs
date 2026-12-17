@@ -26,6 +26,7 @@ public sealed class MainForm : Form
     readonly CheckBox _srgbLinear = new();
     readonly CheckBox _createZip = new();
     readonly CheckBox _darkTheme = new();
+    readonly CheckBox _centerGuides = new();
     readonly ToolStripMenuItem _darkThemeMenu = new("Dark &theme") { CheckOnClick = true };
     bool _syncingTheme;
     readonly NumericUpDown _size = new();
@@ -271,6 +272,15 @@ public sealed class MainForm : Form
                 SetDarkTheme(_darkTheme.Checked);
         };
 
+        _centerGuides.Text = "Show centre lines in the preview";
+        _centerGuides.AutoSize = true;
+        _centerGuides.Margin = new Padding(0, 6, 0, 0);
+        _centerGuides.CheckedChanged += (_, _) =>
+        {
+            _settings.ShowCenterGuides = _centerGuides.Checked;
+            UpdatePreview();
+        };
+
         var hint = new Label
         {
             Text = "Colour presets (Original / Natural / Cyan / Green / Yellow / Red)\nare always exported; pick one per scope inside Arsenal.",
@@ -295,7 +305,7 @@ public sealed class MainForm : Form
             intensityLabel, _intensity, opacityLabel, _opacity,
             sizeLabel, _size, sizeButtons,
             _includeOriginal, _removeCasing, _srgbLinear, _createZip, _darkTheme,
-            backdropLabel, _backdropBox,
+            backdropLabel, _backdropBox, _centerGuides,
             hint,
         });
         settingsPanel.Controls.Add(settingsFlow);
@@ -499,6 +509,7 @@ public sealed class MainForm : Form
         _preview.Shape = plan.Def.Shape;
         _preview.LensAspect = plan.Def.LensAspect;
         _preview.LensCorner = plan.Def.LensCorner;
+        _preview.ShowGuides = _centerGuides.Checked;
 
         int bg = _backdropBox.SelectedIndex;
         _preview.Backdrop = bg >= 1 && bg <= _backgrounds.Length ? _backgrounds[bg - 1] : null;
@@ -1018,6 +1029,7 @@ public sealed class MainForm : Form
         _removeCasing.Checked = _settings.RemoveCasing;
         _srgbLinear.Checked = _settings.ConvertSrgbToLinear;
         _createZip.Checked = _settings.CreateZip;
+        _centerGuides.Checked = _settings.ShowCenterGuides;
         _syncingTheme = true;
         try
         {

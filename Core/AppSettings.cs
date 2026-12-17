@@ -19,6 +19,8 @@ public sealed class AppSettings
     public int PreviewBackground { get; set; } = 1;
     /// <summary>Use the dark colour scheme for the window and dialogs.</summary>
     public bool DarkTheme { get; set; }
+    /// <summary>Show horizontal/vertical centre lines in the preview.</summary>
+    public bool ShowCenterGuides { get; set; }
 
     static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
