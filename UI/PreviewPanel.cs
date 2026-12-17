@@ -2,13 +2,15 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using ScopeForge.Core;
 
 namespace ScopeForge.UI;
 
 /// <summary>
-/// Approximate in-game look: the reticle image composited inside a dark scope lens.
-/// This is a guide only - the real projection is driven by the material's ReticuleScale.
-/// The image can be dragged with the mouse; that only affects the preview.
+/// Approximate in-game look: the reticle image composited inside the sight's
+/// window (circle, rounded square or rounded rectangle). This is a guide only -
+/// the real projection is driven by the material's ReticuleScale. The image can
+/// be dragged with the mouse; that only affects the preview.
 /// </summary>
 public sealed class PreviewPanel : Control
 {
@@ -18,8 +20,13 @@ public sealed class PreviewPanel : Control
     float _imageScale = 1f;
     Color _tint = Color.White;
 
+    LensShape _shape = LensShape.Circle;
+    float _lensAspect = 1f;
+    float _lensCorner = 0.2f;
+
     private Point _dragOffset = Point.Empty;
     private bool _dragging;
+    private Point _lastMouse;
 
     public PreviewPanel()
     {
@@ -74,6 +81,32 @@ public sealed class PreviewPanel : Control
         set { _imageScale = Math.Clamp(value, 0.02f, 1f); Invalidate(); }
     }
 
+    [Browsable(false)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public LensShape Shape
+    {
+        get => _shape;
+        set { _shape = value; Invalidate(); }
+    }
+
+    /// <summary>Window width / height. 1 = square, 0.75 = taller than wide.</summary>
+    [Browsable(false)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public float LensAspect
+    {
+        get => _lensAspect;
+        set { _lensAspect = Math.Clamp(value, 0.25f, 4f); Invalidate(); }
+    }
+
+    /// <summary>Corner radius as a fraction of the shorter side (rounded shapes only).</summary>
+    [Browsable(false)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public float LensCorner
+    {
+        get => _lensCorner;
+        set { _lensCorner = Math.Clamp(value, 0.02f, 0.5f); Invalidate(); }
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
@@ -81,34 +114,28 @@ public sealed class PreviewPanel : Control
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.Clear(BackColor);
 
-        int size = Math.Min(ClientSize.Width, ClientSize.Height) - 24;
-        if (size < 40)
+        var lens = Lens();
+        if (lens.Width < 40 || lens.Height < 40)
             return;
 
-        var lens = new Rectangle((ClientSize.Width - size) / 2, (ClientSize.Height - size) / 2, size, size);
+        using var lensPath = LensPath(lens);
 
         // lens body
-        using (var path = new GraphicsPath())
+        using (var body = new PathGradientBrush(lensPath)
         {
-            path.AddEllipse(lens);
-            using var body = new PathGradientBrush(path)
-            {
-                CenterColor = Color.FromArgb(18, 20, 22),
-                SurroundColors = new[] { Color.FromArgb(6, 7, 8) },
-            };
-            g.FillEllipse(body, lens);
+            CenterColor = Color.FromArgb(18, 20, 22),
+            SurroundColors = new[] { Color.FromArgb(6, 7, 8) },
+        })
+        {
+            g.FillPath(body, lensPath);
         }
 
         if (_image is not null)
         {
             var state = g.Save();
-            using (var clip = new GraphicsPath())
-            {
-                clip.AddEllipse(lens);
-                g.SetClip(clip);
-            }
+            g.SetClip(lensPath);
 
-            var attrs = new ImageAttributes();
+            using var attrs = new ImageAttributes();
             float a = Math.Clamp(_opacity, 0f, 1f);
             float mul = Math.Clamp(_intensity, 0f, 4f);
             attrs.SetColorMatrix(new ColorMatrix(new[]
@@ -120,45 +147,75 @@ public sealed class PreviewPanel : Control
                 new[] { 0f, 0f, 0f, 0f, 1f },
             }));
 
-            // The lens shows VisibleFraction of the canvas, so the artwork covers
-            // ImageScale of the lens width.
-            Rectangle art = ArtRect();
-
+            var art = ArtRect();
             g.DrawImage(_image, art, 0, 0, _image.Width, _image.Height, GraphicsUnit.Pixel, attrs);
+
             g.Restore(state);
-            attrs.Dispose();
         }
 
         // vignette + rim
-        using (var path = new GraphicsPath())
+        using (var vignette = new PathGradientBrush(lensPath)
         {
-            path.AddEllipse(lens);
-            using var vignette = new PathGradientBrush(path)
-            {
-                CenterColor = Color.FromArgb(0, 0, 0, 0),
-                SurroundColors = new[] { Color.FromArgb(200, 0, 0, 0) },
-            };
-            g.FillEllipse(vignette, lens);
+            CenterColor = Color.FromArgb(0, 0, 0, 0),
+            SurroundColors = new[] { Color.FromArgb(200, 0, 0, 0) },
+        })
+        {
+            g.FillPath(vignette, lensPath);
         }
-        using var pen = new Pen(Color.FromArgb(90, 110, 120), 2f);
-        g.DrawEllipse(pen, lens);
+        using (var pen = new Pen(Color.FromArgb(90, 110, 120), 2f))
+            g.DrawPath(pen, lensPath);
 
-        using var cross = new Pen(Color.FromArgb(70, 120, 130), 1f);
-        g.DrawLine(cross, lens.Left, lens.Top + lens.Height / 2, lens.Left + 10, lens.Top + lens.Height / 2);
-        g.DrawLine(cross, lens.Right - 10, lens.Top + lens.Height / 2, lens.Right, lens.Top + lens.Height / 2);
+        using (var cross = new Pen(Color.FromArgb(70, 120, 130), 1f))
+        {
+            int midY = lens.Top + lens.Height / 2;
+            int midX = lens.Left + lens.Width / 2;
+            g.DrawLine(cross, lens.Left, midY, lens.Left + 10, midY);
+            g.DrawLine(cross, lens.Right - 10, midY, lens.Right, midY);
+            g.DrawLine(cross, midX, lens.Top, midX, lens.Top + 10);
+            g.DrawLine(cross, midX, lens.Bottom - 10, midX, lens.Bottom);
+        }
 
         using var font = new Font("Segoe UI", 8f);
         using var brush = new SolidBrush(Color.FromArgb(150, 170, 175));
         g.DrawString("approximate in-game look", font, brush, 8, ClientSize.Height - 20);
     }
 
-    // The lens rectangle, recomputed from the current client size.
+    // The window rectangle for the current aspect ratio, fitted to the panel.
     private Rectangle Lens()
     {
-        int size = Math.Min(ClientSize.Width, ClientSize.Height) - 24;
-        if (size < 40)
+        int availW = ClientSize.Width - 24;
+        int availH = ClientSize.Height - 24;
+        if (availW < 40 || availH < 40)
             return Rectangle.Empty;
-        return new Rectangle((ClientSize.Width - size) / 2, (ClientSize.Height - size) / 2, size, size);
+
+        float aspect = Math.Clamp(_lensAspect, 0.25f, 4f);
+        int h = availH;
+        int w = (int)Math.Round(h * aspect);
+        if (w > availW)
+        {
+            w = availW;
+            h = (int)Math.Round(w / aspect);
+        }
+        return new Rectangle((ClientSize.Width - w) / 2, (ClientSize.Height - h) / 2, w, h);
+    }
+
+    private GraphicsPath LensPath(Rectangle lens)
+    {
+        var path = new GraphicsPath();
+        if (_shape == LensShape.Circle)
+        {
+            path.AddEllipse(lens);
+            return path;
+        }
+
+        float r = Math.Max(2f, Math.Min(lens.Width, lens.Height) * _lensCorner);
+        r = Math.Min(r, Math.Min(lens.Width, lens.Height) / 2f);
+        path.AddArc(lens.Left, lens.Top, r * 2f, r * 2f, 180f, 90f);
+        path.AddArc(lens.Right - r * 2f, lens.Top, r * 2f, r * 2f, 270f, 90f);
+        path.AddArc(lens.Right - r * 2f, lens.Bottom - r * 2f, r * 2f, r * 2f, 0f, 90f);
+        path.AddArc(lens.Left, lens.Bottom - r * 2f, r * 2f, r * 2f, 90f, 90f);
+        path.CloseFigure();
+        return path;
     }
 
     // The rectangle the artwork is drawn in, allowing the drag offset.
@@ -167,13 +224,16 @@ public sealed class PreviewPanel : Control
         if (_image is null)
             return Rectangle.Empty;
         var lens = Lens();
-        if (lens.Width < 2)
+        if (lens.Width < 2 || lens.Height < 2)
             return Rectangle.Empty;
-        int artSize = Math.Max(2, (int)Math.Round(lens.Width * Math.Clamp(_imageScale, 0.02f, 1f)));
+
+        float scale = Math.Clamp(_imageScale, 0.02f, 1f);
+        int artW = Math.Max(2, (int)Math.Round(lens.Width * scale));
+        int artH = Math.Max(2, (int)Math.Round(lens.Height * scale));
         return new Rectangle(
-            lens.Left + (lens.Width - artSize) / 2 + _dragOffset.X,
-            lens.Top + (lens.Height - artSize) / 2 + _dragOffset.Y,
-            artSize, artSize);
+            lens.Left + (lens.Width - artW) / 2 + _dragOffset.X,
+            lens.Top + (lens.Height - artH) / 2 + _dragOffset.Y,
+            artW, artH);
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -230,6 +290,4 @@ public sealed class PreviewPanel : Control
         base.OnMouseUp(e);
         _dragging = false;
     }
-
-    private Point _lastMouse;
 }

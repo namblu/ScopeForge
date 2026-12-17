@@ -365,6 +365,9 @@ public sealed class MainForm : Form
         _preview.Opacity = (float)_opacity.Value;
         _preview.Tint = Color.White;
         _preview.ImageScale = plan.EffectiveSize / Math.Max(0.05f, plan.Def.VisibleFraction);
+        _preview.Shape = plan.Def.Shape;
+        _preview.LensAspect = plan.Def.LensAspect;
+        _preview.LensCorner = plan.Def.LensCorner;
     }
 
     // ------------------------------------------------------- images

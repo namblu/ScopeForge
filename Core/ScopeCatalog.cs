@@ -2,6 +2,13 @@ using System.Buffers.Binary;
 
 namespace ScopeForge.Core;
 
+/// <summary>Outline of the sight's window, used by the preview.</summary>
+public enum LensShape
+{
+    Circle,
+    RoundedRectangle,
+}
+
 public sealed record ScopeDef(
     string Id,
     string Title,
@@ -16,7 +23,12 @@ public sealed record ScopeDef(
     // fraction of the canvas width. Measured in game with the ring probe:
     // a value of 1.0 means the art canvas roughly fills the lens, 0.56 means the
     // plane is so large that only the middle 56% survives.
-    float VisibleFraction = 1f);
+    float VisibleFraction = 1f,
+    // Window shape for the preview: width/height aspect and corner radius as a
+    // fraction of the shorter side.
+    LensShape Shape = LensShape.Circle,
+    float LensAspect = 1f,
+    float LensCorner = 0.2f);
 
 /// <summary>
 /// The sights that exist in game, mapped to the template folders that carry
@@ -61,13 +73,13 @@ public static class ScopeCatalog
             "reflex/reflex scope - no casing - unit", Array.Empty<string>(), Array.Empty<string>(),
             // Measured: the window is a tall rectangle, ~9 rings wide by ~12 high,
             // so width is the limit.
-            0.88f),
+            0.88f, LensShape.RoundedRectangle, 9f / 12f, 0.3f),
 
         new("holo", "Holo Sight", "HOLO SIGHT",
             "holo/holo tex default", "holo/holo mat default", "holo/holo tex clear",
             "holo/holo scope - no casing - unit", Array.Empty<string>(), Array.Empty<string>(),
             // Measured: the 9th ring meets the sides.
-            0.90f),
+            0.90f, LensShape.RoundedRectangle, 1f, 0.22f),
 
         new("support", "Support Scope", "SUPPORT SCOPE",
             "support scope/support scope tex default", "support scope/support scope mat default",
@@ -82,7 +94,7 @@ public static class ScopeCatalog
             "railgun/railgun scope - no casing - unit",
             new[] { "railgun/railgun tex outer clean" }, Array.Empty<string>(),
             // Measured: only the 5th ring fits at the corners.
-            0.50f),
+            0.50f, LensShape.RoundedRectangle, 1f, 0.22f),
 
         new("maxigun", "Maxigun Sight", "MAXIGUN SIGHT",
             "M1000/M1000 Holo Sight - Tex - Base",
