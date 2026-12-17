@@ -115,7 +115,7 @@ public sealed class ModBuilder
                 {
                     ct.ThrowIfCancellationRequested();
                     Report($"{def.Title}: colour {preset}");
-                    WriteColourPreset(def, preset, spec,
+                    WriteColourPreset(plan, preset, spec,
                         Path.Combine(outputDir, def.Id, ColourFolderName(preset)), result);
                 }
                 colourGroups.Add(def);
@@ -364,8 +364,9 @@ public sealed class ModBuilder
         result.ByteCount += data.Length;
     }
 
-    void WriteColourPreset(ScopeDef def, ColourPreset preset, ModSpec spec, string dest, BuildResult result)
+    void WriteColourPreset(ScopePlan plan, ColourPreset preset, ModSpec spec, string dest, BuildResult result)
     {
+        var def = plan.Def;
         if (def.MatFolder is null)
             return;
 
@@ -409,6 +410,15 @@ public sealed class ModBuilder
             File.WriteAllBytes(Path.Combine(dest, file), data);
             result.FileCount++;
             result.ByteCount += data.Length;
+        }
+
+        // Also write the first image's encoded texture into this folder, so
+        // Natural (and the tinted presets) use the picture's colours.
+        var img = plan.Images.FirstOrDefault();
+        if (img is not null)
+        {
+            ReticleTarget target = ResolveReticleTarget(def);
+            WriteReticleFolder(plan, target, img, dest, spec.ConvertSrgbToLinear, result);
         }
     }
 
