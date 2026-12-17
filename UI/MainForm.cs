@@ -28,6 +28,12 @@ public sealed class MainForm : Form
     readonly NumericUpDown _size = new();
     readonly ComboBox _backdropBox = new();
     readonly Image?[] _backgrounds = LoadBackgrounds();
+
+    static readonly string[] BackdropNames =
+    {
+        "None", "Scene 1", "Scene 2", "Scene 3",
+        "Red", "Green", "Blue", "Yellow", "Magenta", "Cyan", "Black", "White",
+    };
     readonly ToolStripProgressBar _progressBar = new();
     readonly ToolStripStatusLabel _statusLabel = new();
     readonly ToolStripStatusLabel _templateLabel = new();
@@ -251,7 +257,7 @@ public sealed class MainForm : Form
 
         var backdropLabel = new Label { Text = "Preview background", AutoSize = true, Margin = new Padding(0, 10, 0, 0) };
         _backdropBox.DropDownStyle = ComboBoxStyle.DropDownList;
-        _backdropBox.Items.AddRange(new object[] { "None", "Scene 1", "Scene 2", "Scene 3" });
+        _backdropBox.Items.AddRange(BackdropNames);
         _backdropBox.Width = 110;
         _backdropBox.SelectedIndexChanged += (_, _) =>
         {
@@ -291,8 +297,10 @@ public sealed class MainForm : Form
     static Image?[] LoadBackgrounds()
     {
         var asm = Assembly.GetExecutingAssembly();
-        var list = new Image?[3];
-        for (int i = 0; i < list.Length; i++)
+        var list = new Image?[BackdropNames.Length - 1];
+
+        // The three scene photos are embedded in the exe.
+        for (int i = 0; i < 3; i++)
         {
             using var stream = asm.GetManifestResourceStream($"bg{i + 1}.png");
             if (stream is null)
@@ -303,7 +311,25 @@ public sealed class MainForm : Form
             using var tmp = Image.FromStream(ms);
             list[i] = new Bitmap(tmp);
         }
+
+        // Solid colour swatches, in the same order as BackdropNames.
+        Color[] colours =
+        {
+            Color.Red, Color.Green, Color.Blue, Color.Yellow,
+            Color.Magenta, Color.Cyan, Color.Black, Color.White,
+        };
+        for (int i = 0; i < colours.Length; i++)
+            list[3 + i] = Solid(colours[i]);
+
         return list;
+    }
+
+    static Image Solid(Color colour)
+    {
+        var bmp = new Bitmap(256, 256);
+        using var g = Graphics.FromImage(bmp);
+        g.Clear(colour);
+        return bmp;
     }
 
     static Label Label(string text) => new()
