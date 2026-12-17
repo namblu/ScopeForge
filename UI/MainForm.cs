@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Reflection;
 using ScopeForge.Core;
 
 namespace ScopeForge.UI;
@@ -25,6 +26,8 @@ public sealed class MainForm : Form
     readonly CheckBox _srgbLinear = new();
     readonly CheckBox _createZip = new();
     readonly NumericUpDown _size = new();
+    readonly ComboBox _backdropBox = new();
+    readonly Image?[] _backgrounds = LoadBackgrounds();
     readonly ToolStripProgressBar _progressBar = new();
     readonly ToolStripStatusLabel _statusLabel = new();
     readonly ToolStripStatusLabel _templateLabel = new();
@@ -246,11 +249,23 @@ public sealed class MainForm : Form
             Margin = new Padding(0, 12, 0, 0),
         };
 
+        var backdropLabel = new Label { Text = "Preview background", AutoSize = true, Margin = new Padding(0, 10, 0, 0) };
+        _backdropBox.DropDownStyle = ComboBoxStyle.DropDownList;
+        _backdropBox.Items.AddRange(new object[] { "None", "Scene 1", "Scene 2", "Scene 3" });
+        _backdropBox.Width = 110;
+        _backdropBox.SelectedIndexChanged += (_, _) =>
+        {
+            _settings.PreviewBackground = Math.Max(0, _backdropBox.SelectedIndex);
+            UpdatePreview();
+        };
+
         settingsFlow.Controls.AddRange(new Control[]
         {
             intensityLabel, _intensity, opacityLabel, _opacity,
             sizeLabel, _size, sizeButtons,
-            _includeOriginal, _removeCasing, _srgbLinear, _createZip, hint,
+            _includeOriginal, _removeCasing, _srgbLinear, _createZip,
+            backdropLabel, _backdropBox,
+            hint,
         });
         settingsPanel.Controls.Add(settingsFlow);
 
@@ -271,6 +286,24 @@ public sealed class MainForm : Form
         Controls.Add(menu);
 
         RefreshScopeList();
+    }
+
+    static Image?[] LoadBackgrounds()
+    {
+        var asm = Assembly.GetExecutingAssembly();
+        var list = new Image?[3];
+        for (int i = 0; i < list.Length; i++)
+        {
+            using var stream = asm.GetManifestResourceStream($"bg{i + 1}.png");
+            if (stream is null)
+                continue;
+            using var ms = new MemoryStream();
+            stream.CopyTo(ms);
+            ms.Position = 0;
+            using var tmp = Image.FromStream(ms);
+            list[i] = new Bitmap(tmp);
+        }
+        return list;
     }
 
     static Label Label(string text) => new()
@@ -348,7 +381,7 @@ public sealed class MainForm : Form
         if (_images.Items.Count > 0)
             _images.Items[0].Selected = true;
         else
-            _preview.Image = null;
+            UpdatePreview();
     }
 
     void UpdatePreview()
@@ -368,6 +401,9 @@ public sealed class MainForm : Form
         _preview.Shape = plan.Def.Shape;
         _preview.LensAspect = plan.Def.LensAspect;
         _preview.LensCorner = plan.Def.LensCorner;
+
+        int bg = _backdropBox.SelectedIndex;
+        _preview.Backdrop = bg >= 1 && bg <= _backgrounds.Length ? _backgrounds[bg - 1] : null;
     }
 
     // ------------------------------------------------------- images
@@ -842,6 +878,7 @@ public sealed class MainForm : Form
         _removeCasing.Checked = _settings.RemoveCasing;
         _srgbLinear.Checked = _settings.ConvertSrgbToLinear;
         _createZip.Checked = _settings.CreateZip;
+        _backdropBox.SelectedIndex = Math.Clamp(_settings.PreviewBackground, 0, _backdropBox.Items.Count - 1);
 
         string root = _settings.OutputRoot ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ScopeForge");

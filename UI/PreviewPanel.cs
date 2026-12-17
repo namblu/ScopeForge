@@ -23,6 +23,7 @@ public sealed class PreviewPanel : Control
     LensShape _shape = LensShape.Circle;
     float _lensAspect = 1f;
     float _lensCorner = 0.2f;
+    Image? _backdrop;
 
     private Point _dragOffset = Point.Empty;
     private bool _dragging;
@@ -107,6 +108,15 @@ public sealed class PreviewPanel : Control
         set { _lensCorner = Math.Clamp(value, 0.02f, 0.5f); Invalidate(); }
     }
 
+    /// <summary>Scene image shown through the lens, behind the reticle.</summary>
+    [Browsable(false)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Image? Backdrop
+    {
+        get => _backdrop;
+        set { _backdrop = value; Invalidate(); }
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
@@ -130,25 +140,31 @@ public sealed class PreviewPanel : Control
             g.FillPath(body, lensPath);
         }
 
-        if (_image is not null)
+        if (_backdrop is not null || _image is not null)
         {
             var state = g.Save();
             g.SetClip(lensPath);
 
-            using var attrs = new ImageAttributes();
-            float a = Math.Clamp(_opacity, 0f, 1f);
-            float mul = Math.Clamp(_intensity, 0f, 4f);
-            attrs.SetColorMatrix(new ColorMatrix(new[]
-            {
-                new[] { _tint.R / 255f * mul, 0f, 0f, 0f, 0f },
-                new[] { 0f, _tint.G / 255f * mul, 0f, 0f, 0f },
-                new[] { 0f, 0f, _tint.B / 255f * mul, 0f, 0f },
-                new[] { 0f, 0f, 0f, a, 0f },
-                new[] { 0f, 0f, 0f, 0f, 1f },
-            }));
+            if (_backdrop is not null)
+                DrawBackdrop(g, lens);
 
-            var art = ArtRect();
-            g.DrawImage(_image, art, 0, 0, _image.Width, _image.Height, GraphicsUnit.Pixel, attrs);
+            if (_image is not null)
+            {
+                using var attrs = new ImageAttributes();
+                float a = Math.Clamp(_opacity, 0f, 1f);
+                float mul = Math.Clamp(_intensity, 0f, 4f);
+                attrs.SetColorMatrix(new ColorMatrix(new[]
+                {
+                    new[] { _tint.R / 255f * mul, 0f, 0f, 0f, 0f },
+                    new[] { 0f, _tint.G / 255f * mul, 0f, 0f, 0f },
+                    new[] { 0f, 0f, _tint.B / 255f * mul, 0f, 0f },
+                    new[] { 0f, 0f, 0f, a, 0f },
+                    new[] { 0f, 0f, 0f, 0f, 1f },
+                }));
+
+                var art = ArtRect();
+                g.DrawImage(_image, art, 0, 0, _image.Width, _image.Height, GraphicsUnit.Pixel, attrs);
+            }
 
             g.Restore(state);
         }
@@ -216,6 +232,19 @@ public sealed class PreviewPanel : Control
         path.AddArc(lens.Left, lens.Bottom - r * 2f, r * 2f, r * 2f, 90f, 90f);
         path.CloseFigure();
         return path;
+    }
+
+    // Draws the scene image over the whole lens (cover-fit, centred).
+    private void DrawBackdrop(Graphics g, Rectangle lens)
+    {
+        if (_backdrop is null || _backdrop.Width <= 0 || _backdrop.Height <= 0)
+            return;
+
+        float scale = Math.Max((float)lens.Width / _backdrop.Width, (float)lens.Height / _backdrop.Height);
+        int w = (int)Math.Ceiling(_backdrop.Width * scale);
+        int h = (int)Math.Ceiling(_backdrop.Height * scale);
+        var dest = new Rectangle(lens.Left + (lens.Width - w) / 2, lens.Top + (lens.Height - h) / 2, w, h);
+        g.DrawImage(_backdrop, dest);
     }
 
     // The rectangle the artwork is drawn in, allowing the drag offset.

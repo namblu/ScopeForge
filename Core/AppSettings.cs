@@ -15,6 +15,8 @@ public sealed class AppSettings
     public bool RemoveCasing { get; set; } = true;
     public bool ConvertSrgbToLinear { get; set; } = true;
     public bool CreateZip { get; set; } = true;
+    /// <summary>Preview backdrop: 0 = none, 1..3 = embedded scene image.</summary>
+    public int PreviewBackground { get; set; } = 1;
 
     static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
