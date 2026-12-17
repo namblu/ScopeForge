@@ -102,21 +102,35 @@ public sealed class MainForm : Form
         main.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 268));
         main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
+        // Left column: Sights on top, shrunk to fit its rows, with Options below it.
+        int sightHeight = ScopeCatalog.Scopes.Count * (_scopeList.Font.Height + 4) + 2 + 38;
+
+        var leftColumn = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new Padding(0),
+        };
+        leftColumn.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        leftColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, sightHeight));
+        leftColumn.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
         var leftGroup = new GroupBox { Text = "Sights", Dock = DockStyle.Fill, Padding = new Padding(6) };
         _scopeList.Dock = DockStyle.Fill;
         _scopeList.IntegralHeight = false;
         _scopeList.SelectedIndexChanged += (_, _) => OnScopeChanged();
         leftGroup.Controls.Add(_scopeList);
+        leftColumn.Controls.Add(leftGroup, 0, 0);
 
         var right = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 2,
+            ColumnCount = 1,
             RowCount = 2,
             Padding = new Padding(6, 0, 0, 0),
         };
         right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        right.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 330));
         right.RowStyles.Add(new RowStyle(SizeType.Absolute, 224));
         right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
@@ -227,6 +241,7 @@ public sealed class MainForm : Form
         {
             Text = "Colour presets (Original / Natural / Cyan / Green / Yellow / Red)\nare always exported; pick one per scope inside Arsenal.",
             AutoSize = true,
+            MaximumSize = new Size(232, 0),
             ForeColor = Color.DimGray,
             Margin = new Padding(0, 12, 0, 0),
         };
@@ -245,11 +260,10 @@ public sealed class MainForm : Form
         previewGroup.Controls.Add(_preview);
 
         right.Controls.Add(imagesPanel, 0, 0);
-        right.SetColumnSpan(imagesPanel, 2);
-        right.Controls.Add(settingsPanel, 0, 1);
-        right.Controls.Add(previewGroup, 1, 1);
+        right.Controls.Add(previewGroup, 0, 1);
 
-        main.Controls.Add(leftGroup, 0, 0);
+        leftColumn.Controls.Add(settingsPanel, 0, 1);
+        main.Controls.Add(leftColumn, 0, 0);
         main.Controls.Add(right, 1, 0);
 
         Controls.Add(main);
