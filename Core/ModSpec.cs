@@ -56,6 +56,8 @@ public sealed class ModSpec
     public string Description { get; set; } = "Custom scope reticles generated with ScopeForge.";
     public string OutputRoot { get; set; } = "";
     public string TemplatePath { get; set; } = "";
+    /// <summary>Optional image used as the mod icon (manifest IconPath).</summary>
+    public string? ModThumbnailPath { get; set; }
     public List<ScopePlan> Scopes { get; } = new();
     public float NaturalIntensity { get; set; } = 1.0f;
     public float NaturalOpacity { get; set; } = 1.0f;

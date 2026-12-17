@@ -16,6 +16,7 @@ public sealed class ExportForm : Form
     readonly TextBox _nameBox = new();
     readonly TextBox _authorBox = new();
     readonly TextBox _outputBox = new();
+    readonly TextBox _iconBox = new();
 
     /// <summary>True when the user pressed "Export mod" (the dialog closed with OK).</summary>
     public bool StartRequested { get; private set; }
@@ -31,18 +32,19 @@ public sealed class ExportForm : Form
         MinimizeBox = false;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(580, 216);
+        ClientSize = new Size(580, 252);
         Font = new Font("Segoe UI", 9f);
 
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 2,
-            RowCount = 4,
+            RowCount = 5,
             Padding = new Padding(12, 12, 12, 8),
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
@@ -82,6 +84,31 @@ public sealed class ExportForm : Form
         outputRow.Controls.Add(browse, 1, 0);
         layout.Controls.Add(outputRow, 1, 2);
 
+        // Mod thumbnail (optional): used as the mod icon in Arsenal.
+        layout.Controls.Add(Label("Mod thumbnail"), 0, 3);
+        var iconRow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            Margin = new Padding(0, 4, 0, 4),
+        };
+        iconRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        iconRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 36));
+        iconRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 36));
+        _iconBox.Dock = DockStyle.Fill;
+        _iconBox.Margin = new Padding(0, 0, 4, 0);
+        _iconBox.PlaceholderText = "optional image (PNG/JPG)";
+        _iconBox.Text = _spec.ModThumbnailPath ?? "";
+        var iconBrowse = new Button { Text = "...", Dock = DockStyle.Fill, Margin = new Padding(0, 0, 4, 0) };
+        iconBrowse.Click += (_, _) => BrowseIcon();
+        var iconClear = new Button { Text = "X", Dock = DockStyle.Fill, Margin = new Padding(0) };
+        iconClear.Click += (_, _) => _iconBox.Text = "";
+        iconRow.Controls.Add(_iconBox, 0, 0);
+        iconRow.Controls.Add(iconBrowse, 1, 0);
+        iconRow.Controls.Add(iconClear, 2, 0);
+        layout.Controls.Add(iconRow, 1, 3);
+
         // Buttons: the existing "Export mod" button lives here now.
         var buttons = new FlowLayoutPanel
         {
@@ -96,7 +123,7 @@ public sealed class ExportForm : Form
         exportBtn.Click += (_, _) => ConfirmExport();
         buttons.Controls.Add(closeBtn);
         buttons.Controls.Add(exportBtn);
-        layout.Controls.Add(buttons, 0, 3);
+        layout.Controls.Add(buttons, 0, 4);
         layout.SetColumnSpan(buttons, 2);
 
         Controls.Add(layout);
@@ -127,6 +154,17 @@ public sealed class ExportForm : Form
         }
     }
 
+    void BrowseIcon()
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = "Choose a mod thumbnail",
+            Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff|All files|*.*",
+        };
+        if (dlg.ShowDialog(this) == DialogResult.OK)
+            _iconBox.Text = dlg.FileName;
+    }
+
     void ConfirmExport()
     {
         if (string.IsNullOrWhiteSpace(_outputBox.Text))
@@ -139,10 +177,12 @@ public sealed class ExportForm : Form
         _spec.Name = string.IsNullOrWhiteSpace(_nameBox.Text) ? "My Custom Scopes" : _nameBox.Text.Trim();
         _spec.Author = _authorBox.Text.Trim();
         _spec.OutputRoot = _outputBox.Text.Trim();
+        _spec.ModThumbnailPath = string.IsNullOrWhiteSpace(_iconBox.Text) ? null : _iconBox.Text.Trim();
 
         _settings.ModName = _spec.Name;
         _settings.Author = _spec.Author;
         _settings.OutputRoot = _spec.OutputRoot;
+        _settings.ModThumbnailPath = _spec.ModThumbnailPath;
         _settings.Save();
 
         StartRequested = true;

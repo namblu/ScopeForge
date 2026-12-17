@@ -8,6 +8,7 @@ public sealed class AppSettings
     public string? OutputRoot { get; set; }
     public string ModName { get; set; } = "My Custom Scopes";
     public string Author { get; set; } = "";
+    public string? ModThumbnailPath { get; set; }
     public float NaturalIntensity { get; set; } = 1f;
     public float NaturalOpacity { get; set; } = 1f;
     public bool IncludeOriginal { get; set; } = true;

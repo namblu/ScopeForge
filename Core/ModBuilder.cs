@@ -155,8 +155,9 @@ public sealed class ModBuilder
 
         // ---- manifest -------------------------------------------------------
         Report("Writing manifest");
+        string? iconName = WriteModIcon(spec, outputDir, result);
         File.WriteAllText(Path.Combine(outputDir, "manifest.json"),
-            BuildManifest(spec, reticleGroups, colourGroups, casingGroups),
+            BuildManifest(spec, reticleGroups, colourGroups, casingGroups, iconName),
             new UTF8Encoding(false));
 
         // ---- package --------------------------------------------------------
@@ -316,6 +317,26 @@ public sealed class ModBuilder
         }
     }
 
+    string? WriteModIcon(ModSpec spec, string outputDir, BuildResult result)
+    {
+        if (string.IsNullOrWhiteSpace(spec.ModThumbnailPath) || !File.Exists(spec.ModThumbnailPath))
+            return null;
+        string name = "mod_icon.png";
+        string dest = Path.Combine(outputDir, name);
+        try
+        {
+            Thumbnails.SaveFromImage(spec.ModThumbnailPath, dest);
+            result.FileCount++;
+            result.ByteCount += new FileInfo(dest).Length;
+            return name;
+        }
+        catch (Exception ex)
+        {
+            _warnings.Add($"Mod thumbnail: {ex.Message}");
+            return null;
+        }
+    }
+
     string? WriteStockThumbnail(ScopeDef def, ReticleTarget target, string outputDir, BuildResult result)
     {
         string name = $"thumb_{def.Id}_original.png";
@@ -446,7 +467,8 @@ public sealed class ModBuilder
     static string BuildManifest(ModSpec spec,
                                 List<(ScopeDef Def, List<ReticleOption> Options)> reticleGroups,
                                 List<ScopeDef> colourGroups,
-                                List<ScopeDef> casingGroups)
+                                List<ScopeDef> casingGroups,
+                                string? iconName)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
@@ -458,6 +480,8 @@ public sealed class ModBuilder
             w.WriteString("Description", string.IsNullOrWhiteSpace(spec.Author)
                 ? spec.Description
                 : $"{spec.Description}\n\nMade by {spec.Author}");
+            if (iconName is not null)
+                w.WriteString("IconPath", iconName);
             w.WriteStartArray("Options");
 
             w.WriteStartObject();

@@ -832,6 +832,7 @@ public sealed class MainForm : Form
     {
         _spec.Name = _settings.ModName;
         _spec.Author = _settings.Author;
+        _spec.ModThumbnailPath = _settings.ModThumbnailPath;
         _intensity.Value = Math.Clamp((decimal)_settings.NaturalIntensity, _intensity.Minimum, _intensity.Maximum);
         _opacity.Value = Math.Clamp((decimal)_settings.NaturalOpacity, _opacity.Minimum, _opacity.Maximum);
         _includeOriginal.Checked = _settings.IncludeOriginal;

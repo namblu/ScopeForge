@@ -29,11 +29,12 @@ internal static class Cli
                   --probe <scope>       add the calibration probe pattern, repeatable
                   --probe-all           add the calibration probe to every sight
                   --size <scope>=<pct>  reticle size as a % of the texture canvas
+                  --icon <path>         mod thumbnail image (manifest IconPath)
                 """);
             return 0;
         }
 
-        string? template = null, output = null, name = "My Custom Scopes", author = "";
+        string? template = null, output = null, name = "My Custom Scopes", author = "", icon = null;
         bool includeOriginal = true, casing = true, rawColour = false, createZip = true;
         var images = new List<(string Scope, string Path)>();
         var probes = new List<string>();
@@ -47,6 +48,7 @@ internal static class Cli
                 case "--out" when i + 1 < args.Length: output = args[++i]; break;
                 case "--name" when i + 1 < args.Length: name = args[++i]; break;
                 case "--author" when i + 1 < args.Length: author = args[++i]; break;
+                case "--icon" when i + 1 < args.Length: icon = args[++i]; break;
                 case "--image" when i + 1 < args.Length:
                 {
                     string imageSpec = args[++i];
@@ -91,6 +93,7 @@ internal static class Cli
             Name = name,
             Author = author,
             OutputRoot = output,
+            ModThumbnailPath = icon,
             IncludeOriginal = includeOriginal,
             ConvertSrgbToLinear = !rawColour,
             CreateZip = createZip,
