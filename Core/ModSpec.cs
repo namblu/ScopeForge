@@ -16,6 +16,12 @@ public sealed class ReticleImage
 {
     public required string SourcePath { get; init; }
     public required string DisplayName { get; init; }
+    /// <summary>
+    /// Image centre offset set by dragging in the preview, as a fraction of the
+    /// sight window's width/height. Applied when exporting the texture.
+    /// </summary>
+    public float OffsetX { get; set; }
+    public float OffsetY { get; set; }
     /// <summary>Square preview thumbnail, owned by this object.</summary>
     public Bitmap? Thumbnail { get; set; }
     public string? Error { get; set; }

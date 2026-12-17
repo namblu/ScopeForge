@@ -42,6 +42,9 @@ public sealed class PreviewPanel : Control
     /// <summary>Raised when the mouse wheel is turned over the preview. +1 = bigger, -1 = smaller.</summary>
     public event Action<int>? ZoomStep;
 
+    /// <summary>Raised after the user drags the artwork or centres it.</summary>
+    public event Action? OffsetChanged;
+
     [Browsable(false)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Image? Image
@@ -64,6 +67,41 @@ public sealed class PreviewPanel : Control
             return;
         _dragOffset = Point.Empty;
         Invalidate();
+        OffsetChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Centre offset of the artwork as a fraction of the lens width/height.
+    /// The same fraction (scaled by the sight's visible fraction) moves the
+    /// image in the exported texture.
+    /// </summary>
+    [Browsable(false)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public PointF OffsetFraction
+    {
+        get
+        {
+            var lens = Lens();
+            if (lens.Width < 2 || lens.Height < 2)
+                return PointF.Empty;
+            return new PointF((float)_dragOffset.X / lens.Width, (float)_dragOffset.Y / lens.Height);
+        }
+        set
+        {
+            var lens = Lens();
+            if (lens.Width < 2 || lens.Height < 2)
+            {
+                _dragOffset = Point.Empty;
+            }
+            else
+            {
+                _dragOffset = new Point(
+                    (int)Math.Round(value.X * lens.Width),
+                    (int)Math.Round(value.Y * lens.Height));
+                ClampDrag();
+            }
+            Invalidate();
+        }
     }
 
     [Browsable(false)]
@@ -335,6 +373,7 @@ public sealed class PreviewPanel : Control
         _lastMouse = new Point(e.X, e.Y);
         ClampDrag();
         Invalidate();
+        OffsetChanged?.Invoke();
     }
 
     // Keep the artwork's centre inside the lens so it can never be dragged

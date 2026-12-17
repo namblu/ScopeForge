@@ -263,10 +263,18 @@ public sealed class ModBuilder
         // optic actually shows.
         float fraction = plan.EffectiveSize;
 
+        // Dragging in the preview moves the image centre; the preview lens shows
+        // def.VisibleFraction of the canvas, so convert the window-relative
+        // offset into a canvas-relative one for the exporter.
+        float visible = Math.Max(0.05f, def.VisibleFraction);
+        float offsetX = img.OffsetX * visible;
+        float offsetY = img.OffsetY * visible;
+
         using var loaded = LoadBitmap(img.SourcePath);
         using var prepared = TextureEncoder.Prepare(
             loaded, target.Entry.Width, target.Entry.Height,
-            Dds.IsSingleChannel(target.Entry.DxgiFormat), srgbToLinear, fraction);
+            Dds.IsSingleChannel(target.Entry.DxgiFormat), srgbToLinear, fraction,
+            offsetX, offsetY);
 
         string work = Path.Combine(Path.GetTempPath(), "ScopeForge", "enc");
         byte[] pixels = TextureEncoder.Encode(

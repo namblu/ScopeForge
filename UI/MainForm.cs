@@ -324,6 +324,7 @@ public sealed class MainForm : Form
 
         _preview.Dock = DockStyle.Fill;
         _preview.ZoomStep += StepPreviewSize;
+        _preview.OffsetChanged += StorePreviewOffset;
 
         _previewSize.DecimalPlaces = 0;
         _previewSize.Increment = 5m;
@@ -502,6 +503,9 @@ public sealed class MainForm : Form
             : plan.Images.FirstOrDefault();
 
         _preview.Image = selected?.Thumbnail;
+        _preview.OffsetFraction = selected is null
+            ? PointF.Empty
+            : new PointF(selected.OffsetX, selected.OffsetY);
         _preview.Intensity = (float)_intensity.Value;
         _preview.Opacity = (float)_opacity.Value;
         _preview.Tint = Color.White;
@@ -657,6 +661,8 @@ public sealed class MainForm : Form
                     DisplayName = img.DisplayName,
                     Thumbnail = img.Thumbnail is null ? null : MakeThumbnail(img.Thumbnail, 192),
                     Error = img.Error,
+                    OffsetX = img.OffsetX,
+                    OffsetY = img.OffsetY,
                 });
             }
         }
@@ -756,6 +762,20 @@ public sealed class MainForm : Form
         {
             _syncingSize = false;
         }
+    }
+
+    // Dragging in the preview updates the selected image's stored offset so the
+    // exported texture moves too.
+    void StorePreviewOffset()
+    {
+        var selected = _images.SelectedItems.Count > 0
+            ? (ReticleImage)_images.SelectedItems[0].Tag!
+            : Current?.Images.FirstOrDefault();
+        if (selected is null)
+            return;
+        var offset = _preview.OffsetFraction;
+        selected.OffsetX = offset.X;
+        selected.OffsetY = offset.Y;
     }
 
     // Mouse wheel over the preview: one notch = one increment (5%).

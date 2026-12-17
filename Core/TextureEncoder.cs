@@ -39,7 +39,8 @@ public static class TextureEncoder
     /// the sight's optics.
     /// </summary>
     public static Bitmap Prepare(Image source, int width, int height, bool grayscale,
-                                 bool convertSrgbToLinear = true, float fraction = 1f)
+                                 bool convertSrgbToLinear = true, float fraction = 1f,
+                                 float offsetX = 0f, float offsetY = 0f)
     {
         fraction = Math.Clamp(fraction, 0.02f, 2f);
         var bmp = new Bitmap(width, height, PixelFormat.Format32bppArgb);
@@ -55,7 +56,10 @@ public static class TextureEncoder
             double scale = Math.Min(box / source.Width, box / source.Height);
             int dw = Math.Max(1, (int)Math.Round(source.Width * scale));
             int dh = Math.Max(1, (int)Math.Round(source.Height * scale));
-            g.DrawImage(source, new Rectangle((width - dw) / 2, (height - dh) / 2, dw, dh));
+            // Offsets are fractions of the canvas dimensions (drag in the preview).
+            int left = (int)Math.Round(width / 2.0 + offsetX * width - dw / 2.0);
+            int top = (int)Math.Round(height / 2.0 + offsetY * height - dh / 2.0);
+            g.DrawImage(source, new Rectangle(left, top, dw, dh));
         }
 
         // texconv decodes sRGB input to linear before writing a UNORM texture.

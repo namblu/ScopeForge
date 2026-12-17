@@ -29,8 +29,10 @@ plus an "Original"). Use Tools > *Add probe pattern to every sight* to insert a
 calibration grid (concentric rings labelled by fraction, cross lines, corner
 markers) into every sight.
 
-The preview panel is interactive: drag the image with the mouse to move it
-(visual only; the built mod uses the image file as-is). The "Edit pixels..."
+The preview panel is interactive: drag the image with the mouse to move it.
+The drag offset is stored per image and applied when exporting the texture
+(scaled by the sight's visible fraction), so the reticle moves in game too;
+the "Centre image" button resets it. The "Edit pixels..."
 button opens a pixel editor for the selected image: pick a colour (Black,
 White, Red, Green, Blue, Yellow, Magenta, Cyan), choose a brush radius, drag
 over the image to paint, or press Clear to erase to black. OK saves the
