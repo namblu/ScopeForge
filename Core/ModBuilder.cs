@@ -48,8 +48,6 @@ public sealed class ModBuilder
         var result = new BuildResult { OutputDir = outputDir };
         var reticleGroups = new List<(ScopeDef Def, List<ReticleOption> Options)>();
         var colourGroups = new List<ScopeDef>();
-        // Output-relative paths of the per-mat-variant folders, keyed by scope id.
-        var matVariantFolders = new Dictionary<string, List<string>>();
 
         // ---- reticles -------------------------------------------------------
         foreach (var plan in active)
@@ -120,24 +118,6 @@ public sealed class ModBuilder
                     WriteColourPreset(plan, preset, spec,
                         Path.Combine(outputDir, def.Id, ColourFolderName(preset)), result);
                 }
-                foreach (var matFolder in MatFoldersFor(def))
-                {
-                    ct.ThrowIfCancellationRequested();
-                    Report($"{def.Title}: mat variant {FolderName(matFolder)}");
-                    string name = FolderName(matFolder);
-                    string rel = $"{def.Id}/{name}";
-                    if (!matVariantFolders.TryGetValue(def.Id, out var list))
-                    {
-                        list = new List<string>();
-                        matVariantFolders[def.Id] = list;
-                    }
-                    if (!list.Contains(rel))
-                        list.Add(rel);
-                    // Copy the mat folder's own files (the .patch_0 patches) into
-                    // a folder named after the template mat folder.
-                    CopyFolder(matFolder, Path.Combine(outputDir, def.Id, name), result);
-                    done++;
-                }
                 colourGroups.Add(def);
                 done++;
             }
@@ -177,8 +157,7 @@ public sealed class ModBuilder
         Report("Writing manifest");
         string? iconName = WriteModIcon(spec, outputDir, result);
         File.WriteAllText(Path.Combine(outputDir, "manifest.json"),
-            BuildManifest(spec, reticleGroups, colourGroups, casingGroups, iconName,
-                matVariantFolders),
+            BuildManifest(spec, reticleGroups, colourGroups, casingGroups, iconName),
             new UTF8Encoding(false));
 
         // ---- package --------------------------------------------------------
@@ -468,41 +447,6 @@ public sealed class ModBuilder
             CopyFile(folder, file, dest, result);
     }
 
-    static string RootOf(string folder)
-    {
-        int i = folder.LastIndexOf('/');
-        return i < 0 ? "" : folder[..i];
-    }
-
-    static string FolderName(string folder)
-    {
-        int i = folder.LastIndexOf('/');
-        return i < 0 ? folder : folder[(i + 1)..];
-    }
-
-    /// <summary>All template mat folders for a scope (e.g. "10x/10x mat default",
-    /// "10x/10x mat clear green", ...), found as the subfolders of the scope
-    /// folder whose name contains "mat".</summary>
-    List<string> MatFoldersFor(ScopeDef def)
-    {
-        var result = new List<string>();
-        if (def.MatFolder is null)
-            return result;
-        string root = RootOf(def.MatFolder);
-        if (string.IsNullOrEmpty(root))
-            return result;
-        foreach (var child in _src.ListFolders(root))
-        {
-            if (FolderName(child).IndexOf("mat", StringComparison.OrdinalIgnoreCase) < 0)
-                continue;
-            if (!_src.FolderExists(child))
-                continue;
-            result.Add(child);
-        }
-        result.Sort(StringComparer.OrdinalIgnoreCase);
-        return result;
-    }
-
     IEnumerable<string> MatPatchFiles(string folder) =>
         _src.ListFiles(folder)
             .Where(f => f.EndsWith(".patch_0", StringComparison.OrdinalIgnoreCase))
@@ -542,8 +486,7 @@ public sealed class ModBuilder
                                 List<(ScopeDef Def, List<ReticleOption> Options)> reticleGroups,
                                 List<ScopeDef> colourGroups,
                                 List<ScopeDef> casingGroups,
-                                string? iconName,
-                                Dictionary<string, List<string>> matVariantFolders)
+                                string? iconName)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
@@ -604,19 +547,6 @@ public sealed class ModBuilder
                         ? "True colours from your image, no tint applied." : "");
                     WriteInclude(w, new[] { $"{def.Id}/{ColourFolderName(preset)}" });
                     w.WriteEndObject();
-                }
-                // The per-mat-variant folders (e.g. "10x/10x mat default") are
-                // extra sub-options of the same group.
-                if (matVariantFolders.TryGetValue(def.Id, out var variants))
-                {
-                    foreach (var rel in variants)
-                    {
-                        w.WriteStartObject();
-                        w.WriteString("Name", Path.GetFileName(rel));
-                        w.WriteString("Description", "");
-                        WriteInclude(w, new[] { rel });
-                        w.WriteEndObject();
-                    }
                 }
                 w.WriteEndArray();
                 w.WriteEndObject();
