@@ -89,7 +89,7 @@ public sealed class ModBuilder
                 try
                 {
                     WriteReticleFolder(plan, target, img, Path.Combine(outputDir, def.Id, $"reticle {i + 1}"),
-                        spec, spec.ConvertSrgbToLinear, result);
+                        spec.ConvertSrgbToLinear, result);
                     string? thumb = WriteImageThumbnail(def, img, i + 1, outputDir, result);
                     options.Add(new ReticleOption(label, $"{def.Id}/reticle {i + 1}", thumb));
                 }
@@ -254,7 +254,7 @@ public sealed class ModBuilder
     }
 
     void WriteReticleFolder(ScopePlan plan, ReticleTarget target, ReticleImage img, string dest,
-                            ModSpec spec, bool srgbToLinear, BuildResult result)
+                            bool srgbToLinear, BuildResult result)
     {
         var def = plan.Def;
 
@@ -299,37 +299,11 @@ public sealed class ModBuilder
             CopyFile(def.ReticleFolder, file, dest, result);
         }
 
-        // Each image gets its own copy of the patch file, so a per-image
-        // intensity/opacity override can differ per image.
-        byte[] patchBytes = (byte[])target.PatchBytes.Clone();
-        if (img.Intensity.HasValue || img.Opacity.HasValue)
-        {
-            float intensity = img.Intensity ?? spec.NaturalIntensity;
-            float opacity = img.Opacity ?? spec.NaturalOpacity;
-            ApplyNaturalMaterialValues(patchBytes, intensity, opacity);
-        }
-
-        File.WriteAllBytes(Path.Combine(dest, target.PatchName), patchBytes);
+        File.WriteAllBytes(Path.Combine(dest, target.PatchName), target.PatchBytes);
         File.WriteAllBytes(Path.Combine(dest, target.PatchName + ".gpu_resources"), gpu);
 
         result.FileCount += 2;
-        result.ByteCount += patchBytes.Length + gpu.Length;
-    }
-
-    // Writes the natural intensity/opacity into the material blob entries of
-    // a patch file, in place.
-    void ApplyNaturalMaterialValues(byte[] data, float intensity, float opacity)
-    {
-        var pf = TryParse(data);
-        if (pf is null)
-            return;
-        foreach (var e in pf.Entries.Where(e => e.TypeId == ScopeCatalog.MaterialTypeId))
-        {
-            var main = (byte[])e.Main.Clone();
-            MaterialBlob.TrySet(main, MaterialBlob.ReticleColorIntensity, new[] { intensity });
-            MaterialBlob.TrySet(main, MaterialBlob.ReticleOpacity, new[] { opacity });
-            Buffer.BlockCopy(main, 0, data, (int)e.MainOffset, main.Length);
-        }
+        result.ByteCount += target.PatchBytes.Length + gpu.Length;
     }
 
     // 700x700 option-card thumbnails, written flat next to manifest.json.
@@ -444,7 +418,7 @@ public sealed class ModBuilder
         if (img is not null)
         {
             ReticleTarget target = ResolveReticleTarget(def);
-            WriteReticleFolder(plan, target, img, dest, spec, spec.ConvertSrgbToLinear, result);
+            WriteReticleFolder(plan, target, img, dest, spec.ConvertSrgbToLinear, result);
         }
     }
 

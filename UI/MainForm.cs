@@ -207,7 +207,7 @@ public sealed class MainForm : Form
         _intensity.Minimum = 0.05m;
         _intensity.Maximum = 100m;
         _intensity.Width = 90;
-        _intensity.ValueChanged += (_, _) => { if (!_syncingSize) SetIntensityForCurrent((float)_intensity.Value); };
+        _intensity.ValueChanged += (_, _) => UpdatePreview();
 
         var opacityLabel = new Label { Text = "Natural opacity", AutoSize = true, Margin = new Padding(0, 10, 0, 0) };
         _opacity.DecimalPlaces = 2;
@@ -215,7 +215,7 @@ public sealed class MainForm : Form
         _opacity.Minimum = 0m;
         _opacity.Maximum = 1m;
         _opacity.Width = 90;
-        _opacity.ValueChanged += (_, _) => { if (!_syncingSize) SetOpacityForCurrent((float)_opacity.Value); };
+        _opacity.ValueChanged += (_, _) => UpdatePreview();
 
         _includeOriginal.Text = "Add an \"Original\" reticle option";
         _includeOriginal.AutoSize = true;
@@ -455,12 +455,7 @@ public sealed class MainForm : Form
         _removeCasing.Checked = plan.RemoveCasing;
         RebuildImageList(plan);
         _syncingSize = true;
-        try
-        {
-            SyncSizeControls();
-            SyncIntensityControls();
-            SyncOpacityControls();
-        }
+        try { SyncSizeControls(); }
         finally { _syncingSize = false; }
     }
 
@@ -485,32 +480,6 @@ public sealed class MainForm : Form
         _size.Value = Math.Clamp((decimal)Math.Round(eff * 100f),
             _size.Minimum, _size.Maximum);
         _previewSize.Value = _size.Value;
-    }
-
-    // Mirrors the intensity controls from the selected image's value (its
-    // own Intensity when set, otherwise the current natural default).
-    void SyncIntensityControls()
-    {
-        var plan = Current;
-        if (plan is null)
-            return;
-        var selected = CurrentImage(plan);
-        float eff = selected?.Intensity ?? _spec.NaturalIntensity;
-        _intensity.Value = Math.Clamp((decimal)Math.Round(eff, 2),
-            _intensity.Minimum, _intensity.Maximum);
-    }
-
-    // Mirrors the opacity controls from the selected image's value (its own
-    // Opacity when set, otherwise the current natural default).
-    void SyncOpacityControls()
-    {
-        var plan = Current;
-        if (plan is null)
-            return;
-        var selected = CurrentImage(plan);
-        float eff = selected?.Opacity ?? _spec.NaturalOpacity;
-        _opacity.Value = Math.Clamp((decimal)Math.Round(eff, 2),
-            _opacity.Minimum, _opacity.Maximum);
     }
 
     void RebuildImageList(ScopePlan plan)
@@ -553,8 +522,8 @@ public sealed class MainForm : Form
         _preview.OffsetFraction = selected is null
             ? PointF.Empty
             : new PointF(selected.OffsetX, selected.OffsetY);
-        _preview.Intensity = selected?.Intensity ?? _spec.NaturalIntensity;
-        _preview.Opacity = selected?.Opacity ?? _spec.NaturalOpacity;
+        _preview.Intensity = (float)_intensity.Value;
+        _preview.Opacity = (float)_opacity.Value;
         _preview.Tint = Color.White;
         _preview.ImageScale = plan.EffectiveSizeFor(selected) / Math.Max(0.05f, plan.Def.VisibleFraction);
         _preview.Shape = plan.Def.Shape;
@@ -567,12 +536,7 @@ public sealed class MainForm : Form
 
         // Keep the size controls in sync with the selected image's size.
         _syncingSize = true;
-        try
-        {
-            SyncSizeControls();
-            SyncIntensityControls();
-            SyncOpacityControls();
-        }
+        try { SyncSizeControls(); }
         finally { _syncingSize = false; }
     }
 
@@ -792,48 +756,6 @@ public sealed class MainForm : Form
             plan.SizeFraction = Math.Clamp(fraction, 0.05f, 2f);
         _syncingSize = true;
         try { SyncSizeControls(); }
-        finally { _syncingSize = false; }
-        UpdatePreview();
-    }
-
-    /// <summary>Applies the intensity to the selected image and refreshes the preview.</summary>
-    void SetIntensityForCurrent(float v)
-    {
-        var plan = Current;
-        if (plan is null)
-            return;
-        var selected = CurrentImage(plan);
-        if (selected is not null)
-        {
-            selected.Intensity = Math.Clamp(v, 0.05f, 100f);
-        }
-        else
-        {
-            _spec.NaturalIntensity = Math.Clamp(v, 0.05f, 100f);
-        }
-        _syncingSize = true;
-        try { SyncIntensityControls(); }
-        finally { _syncingSize = false; }
-        UpdatePreview();
-    }
-
-    /// <summary>Applies the opacity to the selected image and refreshes the preview.</summary>
-    void SetOpacityForCurrent(float v)
-    {
-        var plan = Current;
-        if (plan is null)
-            return;
-        var selected = CurrentImage(plan);
-        if (selected is not null)
-        {
-            selected.Opacity = Math.Clamp(v, 0f, 1f);
-        }
-        else
-        {
-            _spec.NaturalOpacity = Math.Clamp(v, 0f, 1f);
-        }
-        _syncingSize = true;
-        try { SyncOpacityControls(); }
         finally { _syncingSize = false; }
         UpdatePreview();
     }
@@ -1058,11 +980,8 @@ public sealed class MainForm : Form
             return;
 
         _spec.TemplatePath = _settings.TemplatePath ?? "";
-        // The natural defaults come from the settings, not from the
-        // intensity/opacity controls (those may follow the selected
-        // image's per-image overrides).
-        _spec.NaturalIntensity = _settings.NaturalIntensity;
-        _spec.NaturalOpacity = _settings.NaturalOpacity;
+        _spec.NaturalIntensity = (float)_intensity.Value;
+        _spec.NaturalOpacity = (float)_opacity.Value;
         _spec.IncludeOriginal = _includeOriginal.Checked;
         _spec.ConvertSrgbToLinear = _srgbLinear.Checked;
         _spec.CreateZip = _createZip.Checked;
@@ -1171,22 +1090,8 @@ public sealed class MainForm : Form
         _spec.OutputRoot = root;
         _settings.OutputRoot = root;
 
-        _intensity.ValueChanged += (_, _) =>
-        {
-            if (_syncingSize)
-                return;
-            var plan = Current;
-            if (plan is null || plan.Images.Count == 0)
-                _settings.NaturalIntensity = (float)_intensity.Value;
-        };
-        _opacity.ValueChanged += (_, _) =>
-        {
-            if (_syncingSize)
-                return;
-            var plan = Current;
-            if (plan is null || plan.Images.Count == 0)
-                _settings.NaturalOpacity = (float)_opacity.Value;
-        };
+        _intensity.ValueChanged += (_, _) => _settings.NaturalIntensity = (float)_intensity.Value;
+        _opacity.ValueChanged += (_, _) => _settings.NaturalOpacity = (float)_opacity.Value;
         _includeOriginal.CheckedChanged += (_, _) => _settings.IncludeOriginal = _includeOriginal.Checked;
         _srgbLinear.CheckedChanged += (_, _) => _settings.ConvertSrgbToLinear = _srgbLinear.Checked;
         _createZip.CheckedChanged += (_, _) => _settings.CreateZip = _createZip.Checked;
