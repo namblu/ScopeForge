@@ -261,7 +261,7 @@ public sealed class ModBuilder
         // How much of the canvas the image will occupy. The per-sight default
         // (def.VisibleFraction) keeps the art inside the part of the canvas the
         // optic actually shows.
-        float fraction = plan.EffectiveSize;
+        float fraction = plan.EffectiveSizeFor(img);
 
         // Dragging in the preview moves the image centre; the preview lens shows
         // def.VisibleFraction of the canvas, so convert the window-relative

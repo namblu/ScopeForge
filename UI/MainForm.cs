@@ -453,15 +453,33 @@ public sealed class MainForm : Form
         if (plan is null)
             return;
         _removeCasing.Checked = plan.RemoveCasing;
-        _syncingSize = true;
-        try
-        {
-            _size.Value = Math.Clamp((decimal)Math.Round(plan.EffectiveSize * 100f),
-                _size.Minimum, _size.Maximum);
-            _previewSize.Value = _size.Value;
-        }
-        finally { _syncingSize = false; }
         RebuildImageList(plan);
+        _syncingSize = true;
+        try { SyncSizeControls(); }
+        finally { _syncingSize = false; }
+    }
+
+    // The image currently shown in the preview: the selected one, or the
+    // first image when nothing is selected.
+    ReticleImage? CurrentImage(ScopePlan plan)
+    {
+        if (_images.SelectedItems.Count > 0)
+            return (_images.SelectedItems[0].Tag as ReticleImage) ?? plan.Images.FirstOrDefault();
+        return plan.Images.FirstOrDefault();
+    }
+
+    // Mirrors the size controls from the size the selected image uses (its
+    // own SizeFraction when set, otherwise the scope's).
+    void SyncSizeControls()
+    {
+        var plan = Current;
+        if (plan is null)
+            return;
+        var selected = CurrentImage(plan);
+        float eff = plan.EffectiveSizeFor(selected);
+        _size.Value = Math.Clamp((decimal)Math.Round(eff * 100f),
+            _size.Minimum, _size.Maximum);
+        _previewSize.Value = _size.Value;
     }
 
     void RebuildImageList(ScopePlan plan)
@@ -498,9 +516,7 @@ public sealed class MainForm : Form
         var plan = Current;
         if (plan is null)
             return;
-        var selected = _images.SelectedItems.Count > 0
-            ? (ReticleImage)_images.SelectedItems[0].Tag!
-            : plan.Images.FirstOrDefault();
+        var selected = CurrentImage(plan);
 
         _preview.Image = selected?.Thumbnail;
         _preview.OffsetFraction = selected is null
@@ -509,7 +525,7 @@ public sealed class MainForm : Form
         _preview.Intensity = (float)_intensity.Value;
         _preview.Opacity = (float)_opacity.Value;
         _preview.Tint = Color.White;
-        _preview.ImageScale = plan.EffectiveSize / Math.Max(0.05f, plan.Def.VisibleFraction);
+        _preview.ImageScale = plan.EffectiveSizeFor(selected) / Math.Max(0.05f, plan.Def.VisibleFraction);
         _preview.Shape = plan.Def.Shape;
         _preview.LensAspect = plan.Def.LensAspect;
         _preview.LensCorner = plan.Def.LensCorner;
@@ -517,6 +533,11 @@ public sealed class MainForm : Form
 
         int bg = _backdropBox.SelectedIndex;
         _preview.Backdrop = bg >= 1 && bg <= _backgrounds.Length ? _backgrounds[bg - 1] : null;
+
+        // Keep the size controls in sync with the selected image's size.
+        _syncingSize = true;
+        try { SyncSizeControls(); }
+        finally { _syncingSize = false; }
     }
 
     // ------------------------------------------------------- images
@@ -728,14 +749,13 @@ public sealed class MainForm : Form
         var plan = Current;
         if (plan is null)
             return;
-        plan.SizeFraction = Math.Clamp(fraction, 0.05f, 2f);
+        var selected = CurrentImage(plan);
+        if (selected is not null)
+            selected.SizeFraction = Math.Clamp(fraction, 0.05f, 2f);
+        else
+            plan.SizeFraction = Math.Clamp(fraction, 0.05f, 2f);
         _syncingSize = true;
-        try
-        {
-            _size.Value = Math.Clamp((decimal)Math.Round(plan.SizeFraction * 100f),
-                _size.Minimum, _size.Maximum);
-            _previewSize.Value = _size.Value;
-        }
+        try { SyncSizeControls(); }
         finally { _syncingSize = false; }
         UpdatePreview();
     }
@@ -755,7 +775,13 @@ public sealed class MainForm : Form
             if (!ReferenceEquals(source, _previewSize))
                 _previewSize.Value = v;
             if (Current is { } plan)
-                plan.SizeFraction = (float)v / 100f;
+            {
+                var selected = CurrentImage(plan);
+                if (selected is not null)
+                    selected.SizeFraction = (float)v / 100f;
+                else
+                    plan.SizeFraction = (float)v / 100f;
+            }
             UpdatePreview();
         }
         finally

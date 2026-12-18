@@ -25,6 +25,12 @@ public sealed class ReticleImage
     /// <summary>Square preview thumbnail, owned by this object.</summary>
     public Bitmap? Thumbnail { get; set; }
     public string? Error { get; set; }
+
+    /// <summary>
+    /// Optional per-image size fraction (0.05..2). When null, the image uses
+    /// the scope's <see cref="ScopePlan.SizeFraction"/>.
+    /// </summary>
+    public float? SizeFraction { get; set; }
 }
 
 public sealed class ScopePlan
@@ -48,6 +54,15 @@ public sealed class ScopePlan
     public float StockSpan { get; set; } = -1f;
 
     public float EffectiveSize => Math.Clamp(SizeFraction, 0.05f, 2f);
+
+    /// <summary>
+    /// The effective size for a given image: its own <see cref="ReticleImage.SizeFraction"/>
+    /// when set, otherwise the scope's size.
+    /// </summary>
+    public float EffectiveSizeFor(ReticleImage? image) =>
+        image is not null && image.SizeFraction.HasValue
+            ? Math.Clamp(image.SizeFraction.Value, 0.05f, 2f)
+            : EffectiveSize;
 }
 
 public sealed class ModSpec
