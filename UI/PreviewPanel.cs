@@ -230,7 +230,7 @@ public sealed class PreviewPanel : Control
                 }));
 
                 var art = ArtRect();
-                g.DrawImage(_image, art, 0, 0, _image.Width, _image.Height, GraphicsUnit.Pixel, attrs);
+                DrawImageAspectPreserving(g, art, _image, attrs);
             }
 
             g.Restore(state);
@@ -321,6 +321,23 @@ public sealed class PreviewPanel : Control
         int h = (int)Math.Ceiling(_backdrop.Height * scale);
         var dest = new Rectangle(lens.Left + (lens.Width - w) / 2, lens.Top + (lens.Height - h) / 2, w, h);
         g.DrawImage(_backdrop, dest);
+    }
+
+    // Draws the image into the art rect without stretching it: the image keeps
+    // its own aspect ratio and is centred inside the rect (contain-fit).
+    private void DrawImageAspectPreserving(Graphics g, Rectangle art, Image image, ImageAttributes attrs)
+    {
+        if (image is null || image.Width <= 0 || image.Height <= 0)
+            return;
+
+        float scale = Math.Min((float)art.Width / image.Width, (float)art.Height / image.Height);
+        int w = Math.Max(1, (int)Math.Round(image.Width * scale));
+        int h = Math.Max(1, (int)Math.Round(image.Height * scale));
+        var dest = new Rectangle(
+            art.Left + (art.Width - w) / 2,
+            art.Top + (art.Height - h) / 2,
+            w, h);
+        g.DrawImage(image, dest, 0, 0, image.Width, image.Height, GraphicsUnit.Pixel, attrs);
     }
 
     // The rectangle the artwork is drawn in, allowing the drag offset.
