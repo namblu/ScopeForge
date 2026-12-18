@@ -11,6 +11,8 @@ public interface ITemplateSource : IDisposable
     IReadOnlyList<string> ListFiles(string folder);
     byte[] Read(string folder, string file);
     string? ReadText(string folder, string file);
+    /// <summary>Immediate child folder paths under <paramref name="folder"/>, relative to the template root, '/'-separated.</summary>
+    IReadOnlyList<string> ListFolders(string folder);
 }
 
 public sealed class ZipTemplateSource : ITemplateSource
@@ -44,6 +46,27 @@ public sealed class ZipTemplateSource : ITemplateSource
 
     public IReadOnlyList<string> ListFiles(string folder) =>
         _folders.TryGetValue(Normalize(folder), out var list) ? list : Array.Empty<string>();
+
+    public IReadOnlyList<string> ListFolders(string folder)
+    {
+        string norm = Normalize(folder);
+        var result = new List<string>();
+        foreach (var k in _folders.Keys)
+        {
+            if (string.IsNullOrEmpty(norm))
+            {
+                if (!k.Contains("/"))
+                    result.Add(k);
+            }
+            else if (k.StartsWith(norm + "/", StringComparison.OrdinalIgnoreCase) &&
+                     !k.Substring(norm.Length + 1).Contains("/"))
+            {
+                result.Add(k);
+            }
+        }
+        result.Sort(StringComparer.OrdinalIgnoreCase);
+        return result;
+    }
 
     public byte[] Read(string folder, string file)
     {
@@ -91,6 +114,20 @@ public sealed class FolderTemplateSource : ITemplateSource
         return Directory.Exists(p)
             ? Directory.GetFiles(p).Select(Path.GetFileName).Where(n => n is not null).Cast<string>().ToList()
             : Array.Empty<string>();
+    }
+
+    public IReadOnlyList<string> ListFolders(string folder)
+    {
+        string p = Path_(folder);
+        if (!Directory.Exists(p))
+            return Array.Empty<string>();
+        var result = new List<string>();
+        foreach (var d in Directory.GetDirectories(p))
+        {
+            string rel = Path.GetRelativePath(_root, d).Replace('\\', '/');
+            result.Add(rel);
+        }
+        return result;
     }
 
     public byte[] Read(string folder, string file) => File.ReadAllBytes(Path_(folder, file));
