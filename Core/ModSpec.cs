@@ -31,6 +31,18 @@ public sealed class ReticleImage
     /// the scope's <see cref="ScopePlan.SizeFraction"/>.
     /// </summary>
     public float? SizeFraction { get; set; }
+
+    /// <summary>
+    /// Optional per-image emissive intensity (natural brightness). When null,
+    /// the image uses the spec's natural default.
+    /// </summary>
+    public float? Intensity { get; set; }
+
+    /// <summary>
+    /// Optional per-image opacity. When null, the image uses the spec's
+    /// natural default.
+    /// </summary>
+    public float? Opacity { get; set; }
 }
 
 public sealed class ScopePlan
