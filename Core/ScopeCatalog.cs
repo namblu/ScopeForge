@@ -71,9 +71,8 @@ public static class ScopeCatalog
         new("reflex", "Reflex Sight", "REFLEX SIGHT",
             "reflex/reflex tex default", "reflex/reflex mat default", "reflex/reflex tex clear",
             "reflex/reflex scope - no casing - unit", Array.Empty<string>(), Array.Empty<string>(),
-            // Measured: the window is a tall rectangle, ~9 rings wide by ~12 high,
-            // so width is the limit.
-            0.88f, LensShape.RoundedRectangle, 9f / 12f, 0.1f),
+            // Measured: the window is square, like the railgun.
+            0.88f, LensShape.RoundedRectangle, 1f, 0.1f),
 
         new("holo", "Holo Sight", "HOLO SIGHT",
             "holo/holo tex default", "holo/holo mat default", "holo/holo tex clear",
