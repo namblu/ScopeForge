@@ -947,6 +947,16 @@ public sealed class MainForm : Form
             if (plan is null)
                 continue;
             var img = new ReticleImage { SourcePath = Path.Combine(parentDir, source), DisplayName = name };
+            // Restore the recorded offset (x/y) and size for this image.
+            if (entry.TryGetProperty("offset", out var off) && off.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                if (off.TryGetProperty("x", out var ox) && ox.TryGetDouble(out var x))
+                    img.OffsetX = (float)x;
+                if (off.TryGetProperty("y", out var oy) && oy.TryGetDouble(out var y))
+                    img.OffsetY = (float)y;
+            }
+            if (entry.TryGetProperty("size", out var sz) && sz.TryGetDouble(out var size))
+                img.SizeFraction = (float)size;
             try
             {
                 using var src = LoadBitmap(img.SourcePath);

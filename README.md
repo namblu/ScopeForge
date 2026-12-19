@@ -61,7 +61,8 @@ Each export also writes, next to the mod output folder:
 Use **File > Import mod folder...** to load a previously exported mod folder:
 the current template stays the template, and the images listed in the
 `scopeforge` file are restored into the matching sights (the uncompressed
-copies from `source` are used as the image sources).
+copies from `source` are used as the image sources, and each image's
+recorded offset and size are restored).
 
 ### Headless build
 
