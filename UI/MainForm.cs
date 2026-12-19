@@ -67,6 +67,7 @@ public sealed class MainForm : Form
         var menu = new MenuStrip();
         var fileMenu = new ToolStripMenuItem("&File");
         fileMenu.DropDownItems.Add("Choose template (Scopes.zip)...", null, (_, _) => ChooseTemplate());
+        fileMenu.DropDownItems.Add("Import mod folder...", null, (_, _) => ImportModFolder());
         fileMenu.DropDownItems.Add("Export mod...", null, (_, _) => OpenExportDialog());
         fileMenu.DropDownItems.Add(new ToolStripSeparator());
         fileMenu.DropDownItems.Add("Open output folder", null, (_, _) => OpenOutput());
@@ -893,6 +894,18 @@ public sealed class MainForm : Form
         if (dlg.ShowDialog(this) != DialogResult.OK)
             return;
         LoadTemplate(dlg.FileName);
+    }
+
+    // Opens an existing mod folder (e.g. an exported mod folder) as the
+    // template, so its scopes can be edited and re-exported.
+    void ImportModFolder()
+    {
+        using var dlg = new FolderBrowserDialog
+        {
+            Description = "Select the scope mod folder",
+        };
+        if (dlg.ShowDialog(this) == DialogResult.OK)
+            LoadTemplate(dlg.SelectedPath);
     }
 
     void TryAutoLoadTemplate()
