@@ -176,9 +176,59 @@ public sealed class ModBuilder
             }
         }
 
+        WriteSourceFolderAndManifest(spec, outputDir);
         result.Warnings.AddRange(_warnings);
         Report("Done");
         return result;
+    }
+
+    // Writes a "source" folder next to the output folder containing the
+    // uncompressed image files, and a "scopeforge" JSON file beside the
+    // output folder describing each image (scope, name, position, size,
+    // intensity, opacity).
+    void WriteSourceFolderAndManifest(ModSpec spec, string outputDir)
+    {
+        try
+        {
+            string? parentDir = Path.GetDirectoryName(Path.GetFullPath(outputDir));
+            if (string.IsNullOrEmpty(parentDir))
+                return;
+            string sourceDir = Path.Combine(parentDir, "source");
+
+            var images = new List<object>();
+            foreach (var plan in spec.Scopes)
+            {
+                foreach (var img in plan.Images)
+                {
+                    if (img.SourcePath is null || !File.Exists(img.SourcePath))
+                        continue;
+                    string scopeDir = Path.Combine(sourceDir, plan.Def.Id);
+                    Directory.CreateDirectory(scopeDir);
+                    string dest = Path.Combine(scopeDir, Path.GetFileName(img.SourcePath));
+                    if (!File.Exists(dest))
+                        File.Copy(img.SourcePath, dest);
+                    images.Add(new
+                    {
+                        scope = plan.Def.Id,
+                        name = Path.GetFileName(img.SourcePath),
+                        source = Path.Combine("source", plan.Def.Id, Path.GetFileName(img.SourcePath)),
+                        offset = new { x = img.OffsetX, y = img.OffsetY },
+                        size = plan.EffectiveSizeFor(img),
+                        intensity = spec.NaturalIntensity,
+                        opacity = spec.NaturalOpacity,
+                    });
+                }
+            }
+
+            var manifest = new { images };
+            File.WriteAllText(
+                Path.Combine(parentDir, "scopeforge"),
+                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch (Exception ex)
+        {
+            _warnings.Add($"source folder: {ex.Message}");
+        }
     }
 
     static string ColourFolderName(ColourPreset preset) => $"colour {preset.ToString().ToLowerInvariant()}";

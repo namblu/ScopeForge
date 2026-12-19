@@ -918,45 +918,53 @@ public sealed class MainForm : Form
         if (_source is null)
             TryAutoLoadTemplate();
 
-        foreach (var scopeDir in Directory.EnumerateDirectories(folder))
+        // The export wrote a "scopeforge" JSON next to the mod folder;
+        // it lists the images (scope, name, source path).
+        string? parentDir = Path.GetDirectoryName(Path.GetFullPath(folder));
+        if (parentDir is null)
+            return;
+        string manifestPath = Path.Combine(parentDir, "scopeforge");
+        if (!File.Exists(manifestPath))
+            return;
+
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(manifestPath));
+        if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object ||
+            !doc.RootElement.TryGetProperty("images", out var imagesProp) ||
+            imagesProp.ValueKind != System.Text.Json.JsonValueKind.Array)
         {
+            return;
+        }
+
+        foreach (var entry in imagesProp.EnumerateArray())
+        {
+            var scope = entry.GetProperty("scope").GetString();
+            var name = entry.GetProperty("name").GetString();
+            var source = entry.GetProperty("source").GetString();
+            if (scope is null || name is null || source is null)
+                continue;
             var plan = _spec.Scopes.FirstOrDefault(s =>
-                s.Def.Id.Equals(Path.GetFileName(scopeDir), StringComparison.OrdinalIgnoreCase));
+                s.Def.Id.Equals(scope, StringComparison.OrdinalIgnoreCase));
             if (plan is null)
                 continue;
-            foreach (var sub in Directory.EnumerateDirectories(scopeDir))
+            var img = new ReticleImage { SourcePath = Path.Combine(parentDir, source), DisplayName = name };
+            try
             {
-                var name = Path.GetFileName(sub);
-                if (IsNonImageFolderName(name))
-                    continue;
-                if (!ModImporter.TryDecodeFolderToPng(sub, out var png))
-                    continue;
-                if (plan.Images.Any(i => i.SourcePath == png))
-                    continue;
-                var img = new ReticleImage { SourcePath = png, DisplayName = name };
-                try
-                {
-                    using var src = LoadBitmap(png);
-                    img.Thumbnail = MakeThumbnail(src, 192);
-                }
-                catch (Exception ex)
-                {
-                    img.Error = ex.Message;
-                }
-                plan.Images.Add(img);
+                using var src = LoadBitmap(img.SourcePath);
+                img.Thumbnail = MakeThumbnail(src, 192);
             }
+            catch (Exception ex)
+            {
+                img.Error = ex.Message;
+            }
+            if (plan.Images.Any(i => i.SourcePath == img.SourcePath))
+                continue;
+            plan.Images.Add(img);
         }
 
         RefreshScopeList();
         foreach (var p in _spec.Scopes)
             RebuildImageList(p);
         UpdatePreview();
-    }
-
-    static bool IsNonImageFolderName(string name)
-    {
-        return name == "original" || name == "clear lens" || name == "nocasing" ||
-               name.StartsWith("colour ") || name.StartsWith("nocasing extra");
     }
 
     void TryAutoLoadTemplate()

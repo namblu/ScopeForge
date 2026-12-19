@@ -49,6 +49,20 @@ Options:
   The image size box under the preview, mouse-wheel over the preview, and
   "Centre image" button control the same values.
 
+### Export extras and Import mod folder
+
+Each export also writes, next to the mod output folder:
+
+- a `source` folder containing the original (uncompressed) image files,
+  under `source\<scope>\<file>`;
+- a `scopeforge` JSON file describing every image: scope, name, source path,
+  offset (x/y), effective size, intensity and opacity.
+
+Use **File > Import mod folder...** to load a previously exported mod folder:
+the current template stays the template, and the images listed in the
+`scopeforge` file are restored into the matching sights (the uncompressed
+copies from `source` are used as the image sources).
+
 ### Headless build
 
     ScopeForge.exe --build --template <Scopes.zip|folder> --out <dir>
