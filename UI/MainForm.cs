@@ -904,8 +904,59 @@ public sealed class MainForm : Form
         {
             Description = "Select the scope mod folder",
         };
-        if (dlg.ShowDialog(this) == DialogResult.OK)
-            LoadTemplate(dlg.SelectedPath);
+        if (dlg.ShowDialog(this) != DialogResult.OK)
+            return;
+        ImportModData(dlg.SelectedPath);
+    }
+
+    // Imports the image options (per-scope "reticle N" folders) from an
+    // exported mod folder, decoding each folder's encoded texture back to
+    // a PNG. The template stays whatever is loaded; only the image list
+    // is restored from the mod folder.
+    void ImportModData(string folder)
+    {
+        if (_source is null)
+            TryAutoLoadTemplate();
+
+        foreach (var scopeDir in Directory.EnumerateDirectories(folder))
+        {
+            var plan = _spec.Scopes.FirstOrDefault(s =>
+                s.Def.Id.Equals(Path.GetFileName(scopeDir), StringComparison.OrdinalIgnoreCase));
+            if (plan is null)
+                continue;
+            foreach (var sub in Directory.EnumerateDirectories(scopeDir))
+            {
+                var name = Path.GetFileName(sub);
+                if (IsNonImageFolderName(name))
+                    continue;
+                if (!ModImporter.TryDecodeFolderToPng(sub, out var png))
+                    continue;
+                if (plan.Images.Any(i => i.SourcePath == png))
+                    continue;
+                var img = new ReticleImage { SourcePath = png, DisplayName = name };
+                try
+                {
+                    using var src = LoadBitmap(png);
+                    img.Thumbnail = MakeThumbnail(src, 192);
+                }
+                catch (Exception ex)
+                {
+                    img.Error = ex.Message;
+                }
+                plan.Images.Add(img);
+            }
+        }
+
+        RefreshScopeList();
+        foreach (var p in _spec.Scopes)
+            RebuildImageList(p);
+        UpdatePreview();
+    }
+
+    static bool IsNonImageFolderName(string name)
+    {
+        return name == "original" || name == "clear lens" || name == "nocasing" ||
+               name.StartsWith("colour ") || name.StartsWith("nocasing extra");
     }
 
     void TryAutoLoadTemplate()
