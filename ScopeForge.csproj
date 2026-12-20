@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="tools\texconv.exe" LogicalName="texconv.exe" />
+    <EmbeddedResource Include="templates\Scopes.zip" LogicalName="Scopes.zip" />
     <EmbeddedResource Include="assets\hd1.png" LogicalName="bg1.png" />
     <EmbeddedResource Include="assets\hd2.png" LogicalName="bg2.png" />
     <EmbeddedResource Include="assets\hd3.png" LogicalName="bg3.png" />

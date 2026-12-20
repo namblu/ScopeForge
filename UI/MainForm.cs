@@ -57,7 +57,7 @@ public sealed class MainForm : Form
         LoadSettingsIntoUi();
         Theme.Apply(this, _settings.DarkTheme);
 
-        Shown += (_, _) => TryAutoLoadTemplate();
+        Shown += (_, _) => LoadBuiltInTemplate();
     }
 
     // ------------------------------------------------------------------ UI
@@ -66,9 +66,7 @@ public sealed class MainForm : Form
     {
         var menu = new MenuStrip();
         var fileMenu = new ToolStripMenuItem("&File");
-        fileMenu.DropDownItems.Add("Choose template (Scopes.zip)...", null, (_, _) => ChooseTemplate());
         fileMenu.DropDownItems.Add("Import mod folder...", null, (_, _) => ImportModFolder());
-        fileMenu.DropDownItems.Add("Create minimal template...", null, (_, _) => CreateMinimalTemplate());
         fileMenu.DropDownItems.Add("Export mod...", null, (_, _) => OpenExportDialog());
         fileMenu.DropDownItems.Add(new ToolStripSeparator());
         fileMenu.DropDownItems.Add("Open output folder", null, (_, _) => OpenOutput());
@@ -885,20 +883,6 @@ public sealed class MainForm : Form
 
     // ------------------------------------------------------ template
 
-    void ChooseTemplate()
-    {
-        using var dlg = new OpenFileDialog
-        {
-            Title = "Select the Scopes mod template",
-            Filter = "Mod archive|*.zip|All files|*.*",
-        };
-        if (dlg.ShowDialog(this) != DialogResult.OK)
-            return;
-        LoadTemplate(dlg.FileName);
-    }
-
-    // Opens an existing mod folder (e.g. an exported mod folder) as the
-    // template, so its scopes can be edited and re-exported.
     void ImportModFolder()
     {
         using var dlg = new FolderBrowserDialog
@@ -910,33 +894,6 @@ public sealed class MainForm : Form
         ImportModData(dlg.SelectedPath);
     }
 
-    void CreateMinimalTemplate()
-    {
-        if (_source is null)
-        {
-            MessageBox.Show(this, "Load a template first (File > Choose template).",
-                "ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-        using var dlg = new FolderBrowserDialog
-        {
-            Description = "Select where to write the minimal template",
-        };
-        if (dlg.ShowDialog(this) != DialogResult.OK)
-            return;
-        try
-        {
-            int copied = TemplateTrimmer.Trim(_source, dlg.SelectedPath);
-            MessageBox.Show(this, $"Minimal template written to {dlg.SelectedPath}\nFiles copied: {copied}.",
-                "ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(this, $"Could not create the minimal template: {ex.Message}",
-                "ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-    }
-
     // Imports the image options (per-scope "reticle N" folders) from an
     // exported mod folder, using the "scopeforge" manifest next to the
     // mod folder. The template stays whatever is loaded; only the image
@@ -944,7 +901,7 @@ public sealed class MainForm : Form
     void ImportModData(string folder)
     {
         if (_source is null)
-            TryAutoLoadTemplate();
+            LoadBuiltInTemplate();
 
         // The export wrote a "scopeforge" JSON next to the mod folder;
         // it lists the images (scope, name, source path).
@@ -1005,28 +962,12 @@ public sealed class MainForm : Form
         UpdatePreview();
     }
 
-    void TryAutoLoadTemplate()
-    {
-        string? path = _settings.TemplatePath;
-        if (path is null || (!File.Exists(path) && !Directory.Exists(path)))
-            path = TemplateSourceFactory.AutoDetect();
-
-        if (path is null)
-        {
-            Status("No template found. Use File > Choose template and point it at Scopes.zip.");
-            return;
-        }
-        LoadTemplate(path);
-    }
-
-    void LoadTemplate(string path)
+    void LoadBuiltInTemplate()
     {
         try
         {
             _source?.Dispose();
-            _source = TemplateSourceFactory.Open(path);
-            _settings.TemplatePath = path;
-            _settings.Save();
+            _source = TemplateSourceFactory.OpenEmbedded();
 
             _templateLabel.Text = $"Template: {_source.DisplayName}";
             Status("Template loaded.");
@@ -1037,7 +978,7 @@ public sealed class MainForm : Form
         catch (Exception ex)
         {
             _source = null;
-            MessageBox.Show(this, "Could not open the template:\n\n" + ex.Message,
+            MessageBox.Show(this, "Could not open the built-in template:\n\n" + ex.Message,
                 "ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
@@ -1062,7 +1003,7 @@ public sealed class MainForm : Form
     {
         if (_source is null)
         {
-            MessageBox.Show(this, "Load a template first (File > Choose template).",
+            MessageBox.Show(this, "The built-in template is not loaded.",
                 "ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
@@ -1082,14 +1023,14 @@ public sealed class MainForm : Form
     {
         if (_source is null)
         {
-            MessageBox.Show(this, "Load a template first (File > Choose template).",
+            MessageBox.Show(this, "The built-in template is not loaded.",
                 "ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         if (string.IsNullOrWhiteSpace(_spec.OutputRoot))
             return;
 
-        _spec.TemplatePath = _settings.TemplatePath ?? "";
+        _spec.TemplatePath = _source.DisplayName;
         _spec.NaturalIntensity = (float)_intensity.Value;
         _spec.NaturalOpacity = (float)_opacity.Value;
         _spec.IncludeOriginal = _includeOriginal.Checked;
@@ -1236,7 +1177,7 @@ public sealed class MainForm : Form
     {
         MessageBox.Show(this,
             "ScopeForge\n\nGenerates Arsenal-format scope reticle mods for Helldivers 2.\n\n" +
-            "It uses an existing Scopes-style mod as a template for the shader materials, " +
+            "It uses a built-in minimal Scopes template for the shader materials, " +
             "lens textures and casing patches, and only rewrites the reticle texture from your images.\n\n" +
             "Texture encoding by DirectXTex (texconv).",
             "About ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Information);

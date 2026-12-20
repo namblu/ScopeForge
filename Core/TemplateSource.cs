@@ -22,9 +22,12 @@ public sealed class ZipTemplateSource : ITemplateSource
     public string DisplayName { get; }
 
     public ZipTemplateSource(string path)
+        : this(ZipFile.OpenRead(path), Path.GetFileName(path)) { }
+
+    public ZipTemplateSource(ZipArchive zip, string displayName)
     {
-        DisplayName = Path.GetFileName(path);
-        _zip = ZipFile.OpenRead(path);
+        DisplayName = displayName;
+        _zip = zip;
         foreach (var e in _zip.Entries)
         {
             string name = e.FullName.Replace('\\', '/');
@@ -106,6 +109,21 @@ public sealed class FolderTemplateSource : ITemplateSource
 
 public static class TemplateSourceFactory
 {
+    /// <summary>Manifest resource name of the built-in minimal Scopes template.</summary>
+    public const string EmbeddedTemplateResource = "Scopes.zip";
+
+    /// <summary>Opens the built-in minimal Scopes template embedded in this assembly.</summary>
+    public static ITemplateSource OpenEmbedded()
+    {
+        var asm = typeof(TemplateSourceFactory).Assembly;
+        using var stream = asm.GetManifestResourceStream(EmbeddedTemplateResource)
+            ?? throw new InvalidOperationException("Built-in template is missing from this build.");
+        var ms = new MemoryStream();
+        stream.CopyTo(ms);
+        ms.Position = 0;
+        return new ZipTemplateSource(new ZipArchive(ms, ZipArchiveMode.Read), "Scopes Minimal (built-in)");
+    }
+
     public static ITemplateSource Open(string path)
     {
         if (Directory.Exists(path))
