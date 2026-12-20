@@ -64,6 +64,11 @@ the current template stays the template, and the images listed in the
 copies from `source` are used as the image sources, and each image's
 recorded offset and size are restored).
 
+**File > Create minimal template...** (or `--trim <dest> --template <src> [scope ...]`)
+writes a trimmed copy of the current template, keeping only the folders each
+scope needs (reticle, material, clear, no-casing and always-included folders),
+so unused scope folders/files are dropped.
+
 ### Headless build
 
     ScopeForge.exe --build --template <Scopes.zip|folder> --out <dir>
@@ -72,6 +77,13 @@ recorded offset and size are restored).
 
 Scopes: 10x, 4x, 2x, 1point5, mk2, reflex, holo, support, railgun, maxigun,
 ironsight.
+
+Trim a template (CLI, only the folders each scope needs are copied):
+
+    ScopeForge.exe --trim <dest> --template <Scopes.zip|folder> [scope ...]
+
+Scopes to keep can be given (default: all). The same is available in the GUI
+via **File > Create minimal template...**.
 
 ## Tuning notes (measured)
 

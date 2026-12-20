@@ -6,10 +6,45 @@ namespace ScopeForge;
 internal static class Cli
 {
     public static bool IsCliMode(string[] args) =>
-        args.Length > 0 && (args[0] == "--build" || args[0] == "--help-cli");
+        args.Length > 0 && (args[0] == "--build" || args[0] == "--trim" || args[0] == "--help-cli");
 
     public static int Run(string[] args)
     {
+        if (args[0] == "--trim")
+        {
+            if (args.Length < 2)
+            {
+                Console.Error.WriteLine("Usage: ScopeForge --trim <dest> [--template <path>] [scope ...]");
+                return 2;
+            }
+            string dest = args[1];
+            string? trimTemplate = null;
+            var scopes = new List<string>();
+            for (int i = 2; i < args.Length; i++)
+            {
+                if (args[i] == "--template" && i + 1 < args.Length)
+                {
+                    trimTemplate = args[++i];
+                }
+                else
+                {
+                    scopes.Add(args[i]);
+                }
+            }
+            if (trimTemplate is null)
+            {
+                Console.Error.WriteLine("--template is required for --trim.");
+                return 2;
+            }
+            using (var trimSource = TemplateSourceFactory.Open(trimTemplate))
+            {
+                int copied = TemplateTrimmer.Trim(trimSource, dest, scopes.Count > 0 ? scopes : null);
+                Console.WriteLine($"Trimmed template written to : {dest}");
+                Console.WriteLine($"Files copied           : {copied}");
+            }
+            return 0;
+        }
+
         if (args[0] == "--help-cli")
         {
             Console.WriteLine("""
@@ -30,6 +65,9 @@ internal static class Cli
                   --probe-all           add the calibration probe to every sight
                   --size <scope>=<pct>  reticle size as a % of the texture canvas
                   --icon <path>         mod thumbnail image (manifest IconPath)
+                  --trim <dest> [scope] create a minimal template copy in <dest>,
+                                     keeping only the folders the listed scopes need
+                                     (default: all scopes). Requires --template.
                 """);
             return 0;
         }

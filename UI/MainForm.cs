@@ -68,6 +68,7 @@ public sealed class MainForm : Form
         var fileMenu = new ToolStripMenuItem("&File");
         fileMenu.DropDownItems.Add("Choose template (Scopes.zip)...", null, (_, _) => ChooseTemplate());
         fileMenu.DropDownItems.Add("Import mod folder...", null, (_, _) => ImportModFolder());
+        fileMenu.DropDownItems.Add("Create minimal template...", null, (_, _) => CreateMinimalTemplate());
         fileMenu.DropDownItems.Add("Export mod...", null, (_, _) => OpenExportDialog());
         fileMenu.DropDownItems.Add(new ToolStripSeparator());
         fileMenu.DropDownItems.Add("Open output folder", null, (_, _) => OpenOutput());
@@ -909,10 +910,37 @@ public sealed class MainForm : Form
         ImportModData(dlg.SelectedPath);
     }
 
+    void CreateMinimalTemplate()
+    {
+        if (_source is null)
+        {
+            MessageBox.Show(this, "Load a template first (File > Choose template).",
+                "ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        using var dlg = new FolderBrowserDialog
+        {
+            Description = "Select where to write the minimal template",
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK)
+            return;
+        try
+        {
+            int copied = TemplateTrimmer.Trim(_source, dlg.SelectedPath);
+            MessageBox.Show(this, $"Minimal template written to {dlg.SelectedPath}\nFiles copied: {copied}.",
+                "ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Could not create the minimal template: {ex.Message}",
+                "ScopeForge", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
     // Imports the image options (per-scope "reticle N" folders) from an
-    // exported mod folder, decoding each folder's encoded texture back to
-    // a PNG. The template stays whatever is loaded; only the image list
-    // is restored from the mod folder.
+    // exported mod folder, using the "scopeforge" manifest next to the
+    // mod folder. The template stays whatever is loaded; only the image
+    // list is restored from the mod folder.
     void ImportModData(string folder)
     {
         if (_source is null)
