@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -26,6 +27,11 @@ public sealed class ModBuilder
     readonly ITemplateSource _src;
     readonly List<string> _warnings = new();
 
+    // One thumbnail per unique source image (content hash -> file name), shared
+    // by every scope that uses the same picture.
+    readonly Dictionary<string, string> _thumbCache = new(StringComparer.OrdinalIgnoreCase);
+    int _thumbCounter;
+
     public ModBuilder(ITemplateSource source) => _src = source;
 
     public sealed record ReticleTarget(string PatchName, byte[] PatchBytes, byte[] GpuBytes,
@@ -36,6 +42,8 @@ public sealed class ModBuilder
                              IProgress<BuildProgress>? progress, CancellationToken ct)
     {
         _warnings.Clear();
+        _thumbCache.Clear();
+        _thumbCounter = 0;
         Directory.CreateDirectory(outputDir);
 
         var active = spec.Scopes.Where(s => s.Images.Count > 0).ToList();
@@ -90,7 +98,7 @@ public sealed class ModBuilder
                 {
                     WriteReticleFolder(plan, target, img, Path.Combine(outputDir, def.Id, $"reticle {i + 1}"),
                         spec.ConvertSrgbToLinear, result);
-                    string? thumb = WriteImageThumbnail(def, img, i + 1, outputDir, result);
+                    string? thumb = WriteImageThumbnail(img, outputDir, result);
                     options.Add(new ReticleOption(label, $"{def.Id}/reticle {i + 1}", thumb));
                 }
                 catch (Exception ex)
@@ -357,22 +365,45 @@ public sealed class ModBuilder
     }
 
     // 700x700 option-card thumbnails, written flat next to manifest.json.
-    string? WriteImageThumbnail(ScopeDef def, ReticleImage img, int index, string outputDir, BuildResult result)
+    // Identical images share one file: the cache key is the picture's content
+    // hash, so using the same image in several scopes writes it only once.
+    string? WriteImageThumbnail(ReticleImage img, string outputDir, BuildResult result)
     {
-        string name = $"thumb_{def.Id}_{index}.png";
+        string key;
+        try
+        {
+            key = ThumbnailKey(img.SourcePath);
+        }
+        catch (Exception ex)
+        {
+            _warnings.Add($"thumbnail: {ex.Message}");
+            return null;
+        }
+
+        if (_thumbCache.TryGetValue(key, out var cached))
+            return cached;
+
+        string name = $"thumb_{++_thumbCounter}.png";
         string dest = Path.Combine(outputDir, name);
         try
         {
             Thumbnails.SaveFromImage(img.SourcePath, dest);
             result.FileCount++;
             result.ByteCount += new FileInfo(dest).Length;
+            _thumbCache[key] = name;
             return name;
         }
         catch (Exception ex)
         {
-            _warnings.Add($"{def.Title} thumbnail: {ex.Message}");
+            _warnings.Add($"thumbnail: {ex.Message}");
             return null;
         }
+    }
+
+    static string ThumbnailKey(string sourcePath)
+    {
+        using var stream = File.OpenRead(sourcePath);
+        return Convert.ToHexString(SHA256.HashData(stream));
     }
 
     string? WriteModIcon(ModSpec spec, string outputDir, BuildResult result)
