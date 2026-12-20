@@ -30,7 +30,6 @@ public sealed class ModBuilder
     // One thumbnail per unique source image (content hash -> file name), shared
     // by every scope that uses the same picture.
     readonly Dictionary<string, string> _thumbCache = new(StringComparer.OrdinalIgnoreCase);
-    int _thumbCounter;
 
     public ModBuilder(ITemplateSource source) => _src = source;
 
@@ -43,7 +42,6 @@ public sealed class ModBuilder
     {
         _warnings.Clear();
         _thumbCache.Clear();
-        _thumbCounter = 0;
         Directory.CreateDirectory(outputDir);
 
         var active = spec.Scopes.Where(s => s.Images.Count > 0).ToList();
@@ -364,9 +362,11 @@ public sealed class ModBuilder
         result.ByteCount += target.PatchBytes.Length + gpu.Length;
     }
 
-    // 700x700 option-card thumbnails, written flat next to manifest.json.
-    // Identical images share one file: the cache key is the picture's content
-    // hash, so using the same image in several scopes writes it only once.
+    // Option-card images, written flat next to manifest.json. The original
+    // file is copied as-is (no 700x700 resize) so full quality and the file
+    // name are preserved. Identical images share one file: the cache key is
+    // the picture's content hash, so using the same image in several scopes
+    // writes it only once.
     string? WriteImageThumbnail(ReticleImage img, string outputDir, BuildResult result)
     {
         string key;
@@ -376,18 +376,18 @@ public sealed class ModBuilder
         }
         catch (Exception ex)
         {
-            _warnings.Add($"thumbnail: {ex.Message}");
+            _warnings.Add($"option image: {ex.Message}");
             return null;
         }
 
         if (_thumbCache.TryGetValue(key, out var cached))
             return cached;
 
-        string name = $"thumb_{++_thumbCounter}.png";
+        string name = UniqueImageName(outputDir, Path.GetFileName(img.SourcePath));
         string dest = Path.Combine(outputDir, name);
         try
         {
-            Thumbnails.SaveFromImage(img.SourcePath, dest);
+            File.Copy(img.SourcePath, dest);
             result.FileCount++;
             result.ByteCount += new FileInfo(dest).Length;
             _thumbCache[key] = name;
@@ -395,9 +395,21 @@ public sealed class ModBuilder
         }
         catch (Exception ex)
         {
-            _warnings.Add($"thumbnail: {ex.Message}");
+            _warnings.Add($"option image: {ex.Message}");
             return null;
         }
+    }
+
+    // Keeps the source file name; adds " (2)", " (3)", ... only when a
+    // different image in this mod already uses the same name.
+    static string UniqueImageName(string dir, string fileName)
+    {
+        string stem = Path.GetFileNameWithoutExtension(fileName);
+        string ext = Path.GetExtension(fileName);
+        string name = fileName;
+        for (int n = 2; File.Exists(Path.Combine(dir, name)); n++)
+            name = $"{stem} ({n}){ext}";
+        return name;
     }
 
     static string ThumbnailKey(string sourcePath)
