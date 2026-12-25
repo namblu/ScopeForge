@@ -210,14 +210,17 @@ public sealed class ModBuilder
                         continue;
                     string scopeDir = Path.Combine(sourceDir, plan.Def.Id);
                     Directory.CreateDirectory(scopeDir);
-                    string dest = Path.Combine(scopeDir, Path.GetFileName(img.SourcePath));
+                    string sourceName = UniqueSourceName(scopeDir, img.SourcePath);
+                    string dest = Path.Combine(scopeDir, sourceName);
                     if (!File.Exists(dest))
                         File.Copy(img.SourcePath, dest);
                     images.Add(new
                     {
                         scope = plan.Def.Id,
-                        name = Path.GetFileName(img.SourcePath),
-                        source = Path.Combine("source", plan.Def.Id, Path.GetFileName(img.SourcePath)),
+                        name = string.IsNullOrWhiteSpace(img.DisplayName)
+                            ? Path.GetFileNameWithoutExtension(img.SourcePath)
+                            : img.DisplayName,
+                        source = Path.Combine("source", plan.Def.Id, sourceName),
                         offset = new { x = img.OffsetX, y = img.OffsetY },
                         size = plan.EffectiveSizeFor(img),
                         intensity = spec.NaturalIntensity,
@@ -410,6 +413,34 @@ public sealed class ModBuilder
         for (int n = 2; File.Exists(Path.Combine(dir, name)); n++)
             name = $"{stem} ({n}){ext}";
         return name;
+    }
+
+    // Keeps the source image's file name in the "source" folder; adds
+    // " (2)", " (3)", ... only when a different image is already stored there
+    // under the same name. An identical existing file is reused, so exporting
+    // again to the same output root does not pile up copies.
+    static string UniqueSourceName(string dir, string sourcePath)
+    {
+        string fileName = Path.GetFileName(sourcePath);
+        string stem = Path.GetFileNameWithoutExtension(fileName);
+        string ext = Path.GetExtension(fileName);
+        string name = fileName;
+        for (int n = 2; File.Exists(Path.Combine(dir, name)); n++)
+        {
+            if (SameFileContent(Path.Combine(dir, name), sourcePath))
+                return name;
+            name = $"{stem} ({n}){ext}";
+        }
+        return name;
+    }
+
+    static bool SameFileContent(string a, string b)
+    {
+        if (new FileInfo(a).Length != new FileInfo(b).Length)
+            return false;
+        using var sa = File.OpenRead(a);
+        using var sb = File.OpenRead(b);
+        return SHA256.HashData(sa).AsSpan().SequenceEqual(SHA256.HashData(sb));
     }
 
     static string ThumbnailKey(string sourcePath)

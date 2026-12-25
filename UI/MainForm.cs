@@ -894,72 +894,147 @@ public sealed class MainForm : Form
         ImportModData(dlg.SelectedPath);
     }
 
-    // Imports the image options (per-scope "reticle N" folders) from an
-    // exported mod folder, using the "scopeforge" manifest next to the
-    // mod folder. The template stays whatever is loaded; only the image
-    // list is restored from the mod folder.
+    // Restores the image options (per-scope images, names, offsets, sizes)
+    // from a folder exported by ScopeForge. The export writes a "source"
+    // folder and a "scopeforge" JSON manifest either inside the output root
+    // (next to the mod folder) or, when the selected folder is the output
+    // root itself, inside the selected folder.
     void ImportModData(string folder)
     {
         if (_source is null)
             LoadBuiltInTemplate();
 
-        // The export wrote a "scopeforge" JSON next to the mod folder;
-        // it lists the images (scope, name, source path).
-        string? parentDir = Path.GetDirectoryName(Path.GetFullPath(folder));
-        if (parentDir is null)
-            return;
-        string manifestPath = Path.Combine(parentDir, "scopeforge");
-        if (!File.Exists(manifestPath))
-            return;
-
-        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(manifestPath));
-        if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object ||
-            !doc.RootElement.TryGetProperty("images", out var imagesProp) ||
-            imagesProp.ValueKind != System.Text.Json.JsonValueKind.Array)
+        string full = Path.GetFullPath(folder);
+        string? parentDir = Path.GetDirectoryName(full);
+        string inFolder = Path.Combine(full, "scopeforge");
+        string inParent = parentDir is null ? "" : Path.Combine(parentDir, "scopeforge");
+        string manifestPath;
+        string rootDir;
+        if (File.Exists(inFolder))
         {
+            manifestPath = inFolder;
+            rootDir = full;
+        }
+        else if (inParent.Length > 0 && File.Exists(inParent))
+        {
+            manifestPath = inParent;
+            rootDir = parentDir!;
+        }
+        else
+        {
+            MessageBox.Show(this,
+                "No ScopeForge import data was found for that folder.\n\n" +
+                "Select the mod folder created by ScopeForge's export (for example " +
+                "\"...\\My Custom Scopes\"). Its parent folder should contain \"scopeforge\" and \"source\".",
+                "Import mod folder", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
-        foreach (var entry in imagesProp.EnumerateArray())
+        static string? StringProp(System.Text.Json.JsonElement e, string name) =>
+            e.TryGetProperty(name, out var p) && p.ValueKind == System.Text.Json.JsonValueKind.String
+                ? p.GetString()
+                : null;
+
+        int added = 0;
+        float? intensity = null;
+        float? opacity = null;
+        try
         {
-            var scope = entry.GetProperty("scope").GetString();
-            var name = entry.GetProperty("name").GetString();
-            var source = entry.GetProperty("source").GetString();
-            if (scope is null || name is null || source is null)
-                continue;
-            var plan = _spec.Scopes.FirstOrDefault(s =>
-                s.Def.Id.Equals(scope, StringComparison.OrdinalIgnoreCase));
-            if (plan is null)
-                continue;
-            var img = new ReticleImage { SourcePath = Path.Combine(parentDir, source), DisplayName = name };
-            // Restore the recorded offset (x/y) and size for this image.
-            if (entry.TryGetProperty("offset", out var off) && off.ValueKind == System.Text.Json.JsonValueKind.Object)
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(manifestPath));
+            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object ||
+                !doc.RootElement.TryGetProperty("images", out var imagesProp) ||
+                imagesProp.ValueKind != System.Text.Json.JsonValueKind.Array)
             {
-                if (off.TryGetProperty("x", out var ox) && ox.TryGetDouble(out var x))
-                    img.OffsetX = (float)x;
-                if (off.TryGetProperty("y", out var oy) && oy.TryGetDouble(out var y))
-                    img.OffsetY = (float)y;
+                MessageBox.Show(this, "The ScopeForge import file is not in the expected format:\n" + manifestPath,
+                    "Import mod folder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
             }
-            if (entry.TryGetProperty("size", out var sz) && sz.TryGetDouble(out var size))
-                img.SizeFraction = (float)size;
-            try
+
+            foreach (var entry in imagesProp.EnumerateArray())
             {
-                using var src = LoadBitmap(img.SourcePath);
-                img.Thumbnail = MakeThumbnail(src, 192);
+                if (entry.ValueKind != System.Text.Json.JsonValueKind.Object)
+                    continue;
+                var scope = StringProp(entry, "scope");
+                var name = StringProp(entry, "name");
+                var source = StringProp(entry, "source");
+                if (string.IsNullOrEmpty(scope) || string.IsNullOrEmpty(source))
+                    continue;
+                var plan = _spec.Scopes.FirstOrDefault(s =>
+                    s.Def.Id.Equals(scope, StringComparison.OrdinalIgnoreCase));
+                if (plan is null)
+                    continue;
+
+                string srcPath = Path.GetFullPath(Path.Combine(rootDir, source));
+                if (plan.Images.Any(i => string.Equals(i.SourcePath, srcPath, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                var img = new ReticleImage
+                {
+                    SourcePath = srcPath,
+                    DisplayName = string.IsNullOrWhiteSpace(name)
+                        ? Path.GetFileNameWithoutExtension(srcPath)
+                        : name,
+                };
+                // Restore the recorded offset (x/y) and size for this image.
+                if (entry.TryGetProperty("offset", out var off) && off.ValueKind == System.Text.Json.JsonValueKind.Object)
+                {
+                    if (off.TryGetProperty("x", out var ox) && ox.TryGetDouble(out var x))
+                        img.OffsetX = (float)x;
+                    if (off.TryGetProperty("y", out var oy) && oy.TryGetDouble(out var y))
+                        img.OffsetY = (float)y;
+                }
+                if (entry.TryGetProperty("size", out var sz) && sz.TryGetDouble(out var size))
+                    img.SizeFraction = (float)size;
+                if (intensity is null && entry.TryGetProperty("intensity", out var inten) &&
+                    inten.TryGetDouble(out var iv))
+                    intensity = (float)iv;
+                if (opacity is null && entry.TryGetProperty("opacity", out var opac) &&
+                    opac.TryGetDouble(out var ov))
+                    opacity = (float)ov;
+
+                try
+                {
+                    using var src = LoadBitmap(img.SourcePath);
+                    img.Thumbnail = MakeThumbnail(src, 192);
+                }
+                catch (Exception ex)
+                {
+                    img.Error = File.Exists(img.SourcePath)
+                        ? ex.Message
+                        : "Missing source image: " + img.SourcePath;
+                }
+                plan.Images.Add(img);
+                added++;
             }
-            catch (Exception ex)
-            {
-                img.Error = ex.Message;
-            }
-            if (plan.Images.Any(i => i.SourcePath == img.SourcePath))
-                continue;
-            plan.Images.Add(img);
         }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Could not read the ScopeForge import file:\n" + manifestPath + "\n\n" + ex.Message,
+                "Import mod folder", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
+        if (intensity.HasValue)
+            _intensity.Value = Math.Clamp((decimal)intensity.Value, _intensity.Minimum, _intensity.Maximum);
+        if (opacity.HasValue)
+            _opacity.Value = Math.Clamp((decimal)opacity.Value, _opacity.Minimum, _opacity.Maximum);
 
         RefreshScopeList();
-        foreach (var p in _spec.Scopes)
-            RebuildImageList(p);
+        // Only the visible scope's image list should be rebuilt; the other
+        // scopes are picked up again when the user switches sights.
+        OnScopeChanged();
         UpdatePreview();
+
+        if (added == 0)
+        {
+            Status("No new images found to import.");
+            MessageBox.Show(this, "The ScopeForge import file did not contain any new images for this template.",
+                "Import mod folder", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        else
+        {
+            Status($"Imported {added} image(s).");
+        }
     }
 
     void LoadBuiltInTemplate()
