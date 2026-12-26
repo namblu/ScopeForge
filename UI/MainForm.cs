@@ -14,6 +14,8 @@ public sealed class MainForm : Form
 
     ITemplateSource? _source;
     CancellationTokenSource? _cts;
+    Image? _previewSourceImage;
+    string? _previewSourcePath;
 
     readonly ListBox _scopeList = new();
     readonly ListView _images = new();
@@ -518,7 +520,7 @@ public sealed class MainForm : Form
             return;
         var selected = CurrentImage(plan);
 
-        _preview.Image = selected?.Thumbnail;
+        _preview.Image = PreviewImageFor(selected);
         _preview.OffsetFraction = selected is null
             ? PointF.Empty
             : new PointF(selected.OffsetX, selected.OffsetY);
@@ -538,6 +540,51 @@ public sealed class MainForm : Form
         _syncingSize = true;
         try { SyncSizeControls(); }
         finally { _syncingSize = false; }
+    }
+
+    // The preview uses the full-resolution source image, not the small list
+    // thumbnail, so it stays sharp when drawn at the lens size. Loaded once
+    // per image and reused while the same image stays selected.
+    Image? PreviewImageFor(ReticleImage? image)
+    {
+        if (image is null)
+            return null;
+
+        string? path = image.SourcePath;
+        if (image.Error is null && !string.IsNullOrEmpty(path))
+        {
+            if (_previewSourceImage is not null &&
+                string.Equals(_previewSourcePath, path, StringComparison.OrdinalIgnoreCase))
+                return _previewSourceImage;
+
+            _previewSourceImage?.Dispose();
+            _previewSourceImage = null;
+            _previewSourcePath = null;
+            try
+            {
+                _previewSourceImage = LoadBitmap(path);
+                _previewSourcePath = path;
+                return _previewSourceImage;
+            }
+            catch
+            {
+                // Fall back to the thumbnail below.
+            }
+        }
+        return image.Thumbnail;
+    }
+
+    void InvalidatePreviewImage()
+    {
+        _previewSourceImage?.Dispose();
+        _previewSourceImage = null;
+        _previewSourcePath = null;
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        InvalidatePreviewImage();
+        base.OnFormClosed(e);
     }
 
     // ------------------------------------------------------- images
@@ -640,6 +687,7 @@ public sealed class MainForm : Form
         if (edited is not null)
         {
             edited.Save(img.SourcePath, ImageFormat.Png);
+            InvalidatePreviewImage();
             img.Thumbnail?.Dispose();
             img.Thumbnail = null;
             try

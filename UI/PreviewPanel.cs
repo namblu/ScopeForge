@@ -189,6 +189,7 @@ public sealed class PreviewPanel : Control
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.Clear(BackColor);
 
         var lens = Lens();
@@ -337,7 +338,26 @@ public sealed class PreviewPanel : Control
             art.Left + (art.Width - w) / 2,
             art.Top + (art.Height - h) / 2,
             w, h);
-        g.DrawImage(image, dest, 0, 0, image.Width, image.Height, GraphicsUnit.Pixel, attrs);
+
+        // Shrinking a high-resolution image looks best with bicubic filtering;
+        // enlarging (e.g. small pixel-art reticles) stays sharp with nearest
+        // neighbour instead of turning soft and blurry.
+        var oldInterp = g.InterpolationMode;
+        var oldOffset = g.PixelOffsetMode;
+        if (scale > 1.001f)
+        {
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+        }
+        try
+        {
+            g.DrawImage(image, dest, 0, 0, image.Width, image.Height, GraphicsUnit.Pixel, attrs);
+        }
+        finally
+        {
+            g.InterpolationMode = oldInterp;
+            g.PixelOffsetMode = oldOffset;
+        }
     }
 
     // The rectangle the artwork is drawn in, allowing the drag offset.
